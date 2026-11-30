@@ -75,6 +75,8 @@ final class WheelView: NSView {
     }
 
     private func choose(_ index: Int, urls: [URL]) {
+        // The wheel may have changed in the moment since the drop.
+        guard slices.indices.contains(index) else { return }
         guessing?.cancel()
         let slice = slices[index]
         close()

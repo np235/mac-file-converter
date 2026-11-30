@@ -3,7 +3,7 @@ import AppKit
 /// The menu bar icon. Click to open the window, right-click for a menu,
 /// or drop files on it.
 @MainActor
-final class StatusItem {
+final class StatusItem: NSObject {
     struct Actions {
         var open: () -> Void
         var drop: ([URL]) -> Void
@@ -18,6 +18,7 @@ final class StatusItem {
 
     init(actions: Actions) {
         self.actions = actions
+        super.init()
     }
 
     var isShown: Bool {
@@ -42,16 +43,27 @@ final class StatusItem {
         button.image = image
         button.toolTip = "Converter: click to open, or drop files here"
 
+        // The button handles clicks itself, which works on every macOS version.
+        button.target = self
+        button.action = #selector(clicked)
+        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+
+        // A see-through layer on top accepts dropped files. Clicks pass through to the button.
         let catcher = DropCatcher(frame: button.bounds)
         catcher.autoresizingMask = [.width, .height]
-        catcher.onClick = actions.open
         catcher.onDrop = actions.drop
-        catcher.menuProvider = { [weak self] in self?.menu() ?? NSMenu() }
-        catcher.setAccessibilityElement(true)
-        catcher.setAccessibilityRole(.button)
-        catcher.setAccessibilityLabel("Converter")
         button.addSubview(catcher)
         self.item = item
+    }
+
+    @objc private func clicked() {
+        let event = NSApp.currentEvent
+        let wantsMenu = event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true
+        guard wantsMenu, let item, let button = item.button else {
+            actions.open()
+            return
+        }
+        menu().popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 5), in: button)
     }
 
     private func menu() -> NSMenu {
@@ -85,34 +97,19 @@ private final class ActionItem: NSMenuItem {
 }
 
 private final class DropCatcher: NSView {
-    var onClick: () -> Void = {}
     var onDrop: ([URL]) -> Void = { _ in }
-    var menuProvider: () -> NSMenu = { NSMenu() }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         registerForDraggedTypes([.fileURL, .URL])
+        wantsLayer = true
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    override func mouseDown(with event: NSEvent) {
-        if event.modifierFlags.contains(.control) { showMenu(event) } else { onClick() }
-    }
-
-    override func rightMouseDown(with event: NSEvent) { showMenu(event) }
-
-    private func showMenu(_ event: NSEvent) {
-        menuProvider().popUp(positioning: nil, at: NSPoint(x: 0, y: bounds.maxY + 5), in: self)
-    }
-
-    override func accessibilityPerformPress() -> Bool {
-        onClick()
-        return true
-    }
+    // Unhandled clicks travel up to the button underneath.
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        wantsLayer = true
         layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.4).cgColor
         return .copy
     }
