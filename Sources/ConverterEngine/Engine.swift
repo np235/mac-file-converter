@@ -1,13 +1,25 @@
+import AVFoundation
 import Foundation
+import PDFKit
 import UniformTypeIdentifiers
 
-/// The one entry point for every front end (main window now, wheel later).
+/// The one entry point for every front end: main window, wheel, menu bar,
+/// Finder and watched folders.
 public enum Engine {
 
-    private static let imageTypes: [UTType] = [.jpeg, .png, .heic, .heif, .tiff, .gif, .webP, .bmp]
+    private static let extensions: [FileKind: [String]] = [
+        .image: ["jpg", "jpeg", "png", "heic", "heif", "tif", "tiff", "gif", "webp", "bmp"],
+        .pdf: ["pdf"],
+        .video: ["mov", "mp4", "m4v", "mkv", "avi", "webm", "wmv", "flv", "mpg", "mpeg", "3gp", "ts", "mts"],
+        .audio: ["m4a", "wav", "mp3", "aac", "aif", "aiff", "flac", "caf", "ogg", "opus", "wma"],
+        .text: ["txt", "rtf", "md", "markdown"],
+        .document: ["docx", "doc", "odt", "epub"],
+        .webPage: ["html", "htm"],
+    ]
 
     /// Everything that can be opened.
-    public static let openableTypes: [UTType] = imageTypes + [.html]
+    public static let openableTypes: [UTType] = extensions.values.flatMap { $0 }
+        .compactMap { UTType(filenameExtension: $0) }
 
     // MARK: - Detecting what was dropped
 
@@ -18,27 +30,60 @@ public enum Engine {
             }
             return .webPage
         }
-
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
+        guard FileManager.default.fileExists(atPath: url.path) else {
             throw ConversionError.missing(url.lastPathComponent)
         }
-        if isDirectory.boolValue { throw ConversionError.folder }
-
-        if let type = UTType(filenameExtension: url.pathExtension.lowercased()) {
-            if imageTypes.contains(where: { type.conforms(to: $0) }) { return .image }
-            if type.conforms(to: .html) { return .webPage }
-        }
+        let ext = url.pathExtension.lowercased()
+        if let match = extensions.first(where: { $0.value.contains(ext) }) { return match.key }
         throw ConversionError.unsupported(url.lastPathComponent)
     }
 
-    public static func batch(for urls: [URL]) throws -> Batch {
-        guard let first = urls.first else { throw ConversionError.nothingDropped }
-        let firstKind = try kind(of: first)
-        for url in urls.dropFirst() where try kind(of: url) != firstKind {
-            throw ConversionError.mixedKinds
+    /// Groups what was dropped by kind. Folders are opened up, including folders inside them.
+    public static func batches(for urls: [URL]) throws -> [Batch] {
+        guard !urls.isEmpty else { throw ConversionError.nothingDropped }
+        var order: [FileKind] = []
+        var groups: [FileKind: [URL]] = [:]
+        func add(_ url: URL, _ kind: FileKind) {
+            if groups[kind] == nil { order.append(kind) }
+            if !(groups[kind]?.contains(url) ?? false) { groups[kind, default: []].append(url) }
         }
-        return Batch(kind: firstKind, urls: urls)
+        for url in urls {
+            if url.isFileURL, isFolder(url) {
+                for file in files(in: url) {
+                    if let kind = try? kind(of: file) { add(file, kind) }
+                }
+            } else {
+                add(url, try kind(of: url))
+            }
+        }
+        guard !order.isEmpty else { throw ConversionError.emptyFolder }
+        return order.map { Batch(kind: $0, urls: groups[$0]!) }
+    }
+
+    /// For callers that need exactly one kind.
+    public static func batch(for urls: [URL]) throws -> Batch {
+        let found = try batches(for: urls)
+        guard found.count == 1 else { throw ConversionError.mixedKinds }
+        return found[0]
+    }
+
+    private static func isFolder(_ url: URL) -> Bool {
+        // Documents such as .rtfd are folders underneath, and are left alone.
+        let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
+        return values?.isDirectory == true && values?.isPackage != true
+    }
+
+    private static func files(in folder: URL) -> [URL] {
+        let walker = FileManager.default.enumerator(
+            at: folder, includingPropertiesForKeys: [.isRegularFileKey],
+            options: [.skipsHiddenFiles, .skipsPackageDescendants])
+        var found: [URL] = []
+        while let url = walker?.nextObject() as? URL, found.count < 2000 {
+            if (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true {
+                found.append(url)
+            }
+        }
+        return found.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
     }
 
     /// Turns typed text such as "example.com" into a web address.
@@ -56,122 +101,384 @@ public enum Engine {
         return url
     }
 
-    // MARK: - Buttons
-
-    public static func goals(for batch: Batch) -> [Goal] {
-        switch batch.kind {
-        case .webPage:
-            return [
-                Goal(id: "web-pdf", action: .convert, title: "Make it a PDF",
-                     detail: "Neat A4 pages, ready to print or send", symbol: "doc.richtext",
-                     settings: ConversionSettings(format: .pdf)),
-            ]
-
-        case .image:
-            let all = [
-                Goal(id: "jpeg", action: .convert, title: "Works everywhere",
-                     detail: "JPEG photo any phone or computer can open", symbol: "photo",
-                     settings: ConversionSettings(format: .jpeg, quality: 0.92)),
-                Goal(id: "pdf", action: .convert, title: "Make it a PDF",
-                     detail: "Each photo on its own A4 page", symbol: "doc.richtext",
-                     settings: ConversionSettings(format: .pdf, quality: 0.9)),
-                Goal(id: "png", action: .convert, title: "Keep it crisp",
-                     detail: "PNG, best for screenshots and drawings", symbol: "sparkles",
-                     settings: ConversionSettings(format: .png)),
-                Goal(id: "email", action: .shrink, title: "Photo for email",
-                     detail: "Much smaller, still looks good", symbol: "envelope",
-                     settings: ConversionSettings(format: .jpeg, quality: 0.75, maxPixelSize: 2048),
-                     nameSuffix: "email"),
-                Goal(id: "small", action: .shrink, title: "Smallest file",
-                     detail: "For websites and messages", symbol: "arrow.down.right.and.arrow.up.left",
-                     settings: ConversionSettings(format: .jpeg, quality: 0.6, maxPixelSize: 1280),
-                     nameSuffix: "small"),
-            ]
-            // Hide a conversion when every file is already in that format.
-            return all.filter { goal in
-                goal.action == .shrink
-                    || !batch.urls.allSatisfy { isAlready($0, goal.settings.format) }
-            }
-        }
-    }
-
     // MARK: - Doing the work
 
-    /// Processes every file. One file failing does not stop the others.
+    /// Processes the files. One file failing does not stop the others.
     /// Cancelling the task stops early and returns only the files already handled.
-    /// - Parameter webOutputFolder: where PDFs of web addresses go (they have no original).
     @MainActor
-    public static func run(_ goal: Goal, on batch: Batch,
-                           webOutputFolder: URL? = nil,
+    public static func run(_ goal: Goal, on batch: Batch, options: RunOptions = RunOptions(),
                            progress: ((Int) -> Void)? = nil) async -> [FileResult] {
+        // Combining uses every file at once; everything else goes one at a time.
+        let jobs = goal.operation.combinesAll ? [batch.urls] : batch.urls.map { [$0] }
         var results: [FileResult] = []
-        for (index, url) in batch.urls.enumerated() {
+        for (index, inputs) in jobs.enumerated() {
             if Task.isCancelled { break }
             progress?(index)
             let outcome: Outcome
             do {
-                switch batch.kind {
-                case .image:
-                    outcome = try await Task.detached(priority: .userInitiated) {
-                        try processImage(url, goal: goal)
-                    }.value
-                case .webPage:
-                    outcome = try await processWebPage(url, goal: goal, webOutputFolder: webOutputFolder)
-                }
+                outcome = try await process(inputs, kind: batch.kind, goal: goal, options: options)
             } catch is CancellationError {
                 break
+            } catch let error as ConversionError {
+                switch error {
+                case .passwordNeeded, .wrongPassword:
+                    outcome = .needsPassword(error.localizedDescription)
+                default:
+                    outcome = .failed(error.localizedDescription)
+                }
             } catch {
                 outcome = .failed(error.localizedDescription)
             }
-            results.append(FileResult(input: url, outcome: outcome))
+            results.append(FileResult(input: inputs[0], outcome: outcome))
         }
         return results
     }
 
-    private static func processImage(_ url: URL, goal: Goal) throws -> Outcome {
-        let format = goal.settings.format
-        let resizes = goal.settings.maxPixelSize != nil
-        if goal.action == .convert, !resizes, isAlready(url, format) {
-            return .skipped("Already a \(format.displayName), so there was nothing to change.")
-        }
+    private struct Product {
+        var item: URL
+        var name: String?
+        var note: String?
+    }
 
-        let temporary = try OutputFile.temporary(extension: format.fileExtension)
-        defer { OutputFile.discard(temporary) }
-        try ImageConverter.convert(url, to: temporary, settings: goal.settings)
+    private struct Nothing: Error { let reason: String }
+
+    /// Runs off the main thread.
+    private static func process(_ inputs: [URL], kind: FileKind, goal: Goal,
+                                options: RunOptions) async throws -> Outcome {
+        for input in inputs where input.isFileURL
+            && !FileManager.default.fileExists(atPath: input.path) {
+            throw ConversionError.missing(input.lastPathComponent)
+        }
+        let work = try OutputFile.workFolder()
+        defer { OutputFile.discard(work) }
+
+        let first = inputs[0]
+        var product: Product
+        do {
+            product = try await produce(inputs, kind: kind, goal: goal, options: options, work: work)
+        } catch let nothing as Nothing {
+            return .skipped(nothing.reason)
+        }
+        try Task.checkCancellation()
 
         // A shrink that saves less than 10% isn't worth a second file.
-        if goal.action == .shrink,
-           Double(OutputFile.size(of: temporary)) > Double(OutputFile.size(of: url)) * 0.9 {
+        if goal.action == .shrink, goal.interaction != .targetSize, first.isFileURL,
+           Double(OutputFile.size(of: product.item)) > Double(OutputFile.size(of: first)) * 0.9 {
             return .skipped("It's already small, so I left it as it is.")
         }
-        let saved = try OutputFile.move(temporary,
-                                        into: url.deletingLastPathComponent(),
-                                        name: url.deletingPathExtension().lastPathComponent,
-                                        suffix: goal.nameSuffix)
-        return .saved(saved)
-    }
-
-    @MainActor
-    private static func processWebPage(_ url: URL, goal: Goal,
-                                       webOutputFolder: URL?) async throws -> Outcome {
-        let temporary = try OutputFile.temporary(extension: "pdf")
-        defer { OutputFile.discard(temporary) }
-        let title = try await WebPDFRenderer().render(url, to: temporary)
 
         let folder: URL
-        let name: String
-        if url.isFileURL {
-            folder = url.deletingLastPathComponent()
-            name = url.deletingPathExtension().lastPathComponent
+        if let chosen = options.outputFolder {
+            try FileManager.default.createDirectory(at: chosen, withIntermediateDirectories: true)
+            folder = chosen
+        } else if first.isFileURL {
+            folder = first.deletingLastPathComponent()
         } else {
-            folder = webOutputFolder
+            folder = options.webOutputFolder
                 ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
-            name = OutputFile.safeName(title) ?? url.host ?? "Web page"
         }
-        return .saved(try OutputFile.move(temporary, into: folder, name: name, suffix: goal.nameSuffix))
+        var name = product.name ?? first.deletingPathExtension().lastPathComponent
+        if let suffix = goal.nameSuffix { name += " (\(suffix))" }
+        return .saved([try OutputFile.move(product.item, into: folder, name: name)], note: product.note)
     }
 
-    private static func isAlready(_ url: URL, _ format: OutputFormat) -> Bool {
-        UTType(filenameExtension: url.pathExtension.lowercased())?.conforms(to: format.type) ?? false
+    private static func produce(_ inputs: [URL], kind: FileKind, goal: Goal, options: RunOptions,
+                                work: URL) async throws -> Product {
+        let input = inputs[0]
+        let fileName = input.lastPathComponent
+        let baseName = input.deletingPathExtension().lastPathComponent
+        let ext = input.pathExtension.lowercased()
+        func out(_ ext: String) -> URL { work.appendingPathComponent("output.\(ext)") }
+        func pdf() throws -> PDFDocument { try PDFTools.open(input, password: options.password) }
+
+        switch goal.operation {
+
+        case .image(let settings):
+            if goal.action == .convert, goal.nameSuffix == nil, settings.maxPixelSize == nil,
+               !settings.removeDetails, isAlready(input, settings.format) {
+                throw Nothing(reason: "Already a \(settings.format.displayName), so there was nothing to change.")
+            }
+            let output = out(settings.format.fileExtension)
+            try await ImageConverter.convert(input, to: output, settings: settings)
+            return Product(item: output)
+
+        case .imageTargetSize:
+            guard let target = options.targetBytes else { throw ConversionError.tooBigForTarget }
+            if OutputFile.size(of: input) <= target { throw Nothing(reason: "It's already under that size.") }
+            let output = out("jpg")
+            try ImageConverter.fit(input, under: target, to: output)
+            return Product(item: output)
+
+        case .imagesToOnePDF:
+            let output = out("pdf")
+            try ImageConverter.writePDF(inputs, to: output,
+                                        settings: ConversionSettings(format: .pdf, quality: 0.85))
+            return Product(item: output)
+
+        case .rotate(let degrees):
+            if kind == .video {
+                let isMOV = ext == "mov"
+                let output = out(isMOV ? "mov" : "mp4")
+                try await MediaTools.rotate(input, degrees: degrees, to: output,
+                                            type: isMOV ? .mov : .mp4, work: work)
+                return Product(item: output)
+            }
+            if kind == .pdf {
+                let document = try pdf()
+                for index in 0..<document.pageCount {
+                    if let page = document.page(at: index) { page.rotation = (page.rotation + degrees) % 360 }
+                }
+                let output = out("pdf")
+                try PDFTools.save(document, to: output)
+                return Product(item: output)
+            }
+            let format = ImageConverter.keepFormat(for: input)
+            let output = out(format.fileExtension)
+            try ImageConverter.write(ImageConverter.rotated(ImageConverter.load(input), degrees: degrees),
+                                     to: output, format: format)
+            return Product(item: output)
+
+        case .cropShape(let width, let height):
+            let image = try ImageConverter.load(input)
+            let area = ImageConverter.centredArea(imageWidth: image.width, imageHeight: image.height,
+                                                  shape: CGSize(width: width, height: height))
+            if area.width > 0.999, area.height > 0.999 { throw Nothing(reason: "It's already that shape.") }
+            let format = ImageConverter.keepFormat(for: input)
+            let output = out(format.fileExtension)
+            try ImageConverter.write(ImageConverter.cropped(image, to: area), to: output, format: format)
+            return Product(item: output)
+
+        case .scan:
+            let output = out("pdf")
+            let uncropped = try Scanner.pdf(from: inputs, to: output)
+            var note: String?
+            if uncropped > 0 {
+                let which = inputs.count > 1 ? " in \(uncropped) of the photos" : ""
+                note = "I couldn't find the paper's edges\(which), so the whole photo was kept."
+            }
+            return Product(item: output, note: note)
+
+        case .copyText:
+            let lines = try OCR.lines(in: ImageConverter.load(input, maxPixelSize: 3000))
+            guard !lines.isEmpty else { throw ConversionError.noText(fileName) }
+            let output = out("txt")
+            try (lines.map(\.text).joined(separator: "\n") + "\n")
+                .write(to: output, atomically: true, encoding: .utf8)
+            return Product(item: output)
+
+        case .safeToShare:
+            switch kind {
+            case .pdf:
+                let output = out("pdf")
+                try PDFTools.rewrite(pdf(), to: output)
+                return Product(item: output)
+            case .video, .audio:
+                let output = out(ext)
+                try await MediaTools.removeDetails(input, to: output)
+                return Product(item: output)
+            default:
+                let format = ext == "gif" ? .gif : ImageConverter.keepFormat(for: input)
+                let output = out(format.fileExtension)
+                try await ImageConverter.convert(input, to: output, settings: ConversionSettings(
+                    format: format, quality: 0.95, removeDetails: true))
+                return Product(item: output)
+            }
+
+        case .webPDF:
+            let output = out("pdf")
+            let title = try await WebPDFRenderer().render(input, to: output)
+            return Product(item: output, name: webName(input, title: title))
+
+        case .webText:
+            let page = out("pdf")
+            let title = try await WebPDFRenderer().render(input, to: page)
+            let output = out("txt")
+            try PDFTools.text(PDFTools.open(page, password: nil), name: fileName)
+                .write(to: output, atomically: true, encoding: .utf8)
+            return Product(item: output, name: webName(input, title: title))
+
+        case .pdfMerge:
+            let output = out("pdf")
+            try PDFTools.merge(inputs, password: options.password, to: output)
+            return Product(item: output)
+
+        case .pdfSplit:
+            let document = try pdf()
+            guard document.pageCount > 1 else { throw Nothing(reason: "It only has one page.") }
+            let folder = work.appendingPathComponent("pages", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            for index in 0..<document.pageCount {
+                try Task.checkCancellation()
+                try PDFTools.write([index], of: document,
+                                   to: folder.appendingPathComponent("\(baseName) page \(index + 1).pdf"))
+            }
+            return Product(item: folder)
+
+        case .pdfExtractPages:
+            let document = try pdf()
+            let pages = try PDFTools.parseRange(options.pageRange, pageCount: document.pageCount)
+            let output = out("pdf")
+            try PDFTools.write(pages, of: document, to: output)
+            return Product(item: output)
+
+        case .pdfShrink(let strong):
+            let output = out("pdf")
+            guard try PDFTools.shrink(input, document: pdf(), strong: strong, to: output) else {
+                throw Nothing(reason: "It's already small, so I left it as it is.")
+            }
+            return Product(item: output)
+
+        case .pdfTargetSize:
+            guard let target = options.targetBytes else { throw ConversionError.tooBigForTarget }
+            if OutputFile.size(of: input) <= target { throw Nothing(reason: "It's already under that size.") }
+            let output = out("pdf")
+            try PDFTools.fit(pdf(), under: target, to: output)
+            return Product(item: output)
+
+        case .pdfToImages(let format):
+            let document = try pdf()
+            let folder = work.appendingPathComponent("pages", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            var files: [URL] = []
+            for index in 0..<document.pageCount {
+                try Task.checkCancellation()
+                guard let page = document.page(at: index) else { continue }
+                let file = folder.appendingPathComponent(
+                    "\(baseName) page \(index + 1).\(format.fileExtension)")
+                try autoreleasepool {
+                    try ImageConverter.write(PDFTools.render(page, dpi: 200), to: file, format: format)
+                }
+                files.append(file)
+            }
+            // A single page doesn't need a folder.
+            return Product(item: files.count == 1 ? files[0] : folder)
+
+        case .pdfToText:
+            let output = out("txt")
+            try PDFTools.text(pdf(), name: fileName).write(to: output, atomically: true, encoding: .utf8)
+            return Product(item: output)
+
+        case .pdfSearchable:
+            let output = out("pdf")
+            guard try PDFTools.makeSearchable(pdf(), to: output) else {
+                throw Nothing(reason: "You can already select the words in this one.")
+            }
+            return Product(item: output)
+
+        case .pdfUnlock:
+            guard PDFDocument(url: input)?.isEncrypted == true else {
+                throw Nothing(reason: "It doesn't have a password.")
+            }
+            let output = out("pdf")
+            try PDFTools.rewrite(pdf(), to: output)
+            return Product(item: output)
+
+        case .document(let format):
+            if ext == format.rawValue || (format == .md && ext == "markdown") {
+                throw Nothing(reason: "It's already that type, so there was nothing to change.")
+            }
+            let output = out(format.rawValue)
+            try await TextTools.convert(input, to: format, output: output)
+            return Product(item: output)
+
+        case .documentsToOnePDF:
+            let output = out("pdf")
+            try await TextTools.onePDF(inputs, work: work, output: output)
+            return Product(item: output)
+
+        case .video(var settings):
+            if goal.interaction == .targetSize { settings.targetBytes = options.targetBytes }
+            if let target = settings.targetBytes, OutputFile.size(of: input) <= target,
+               ext == settings.container.rawValue {
+                throw Nothing(reason: "It's already under that size.")
+            }
+            if goal.action == .convert, ext == settings.container.rawValue, goal.nameSuffix == nil,
+               settings.maxShortSide == nil, settings.targetBytes == nil, !settings.hevc {
+                throw Nothing(reason: "Already an \(ext.uppercased()), so there was nothing to change.")
+            }
+            let output = out(settings.container.rawValue)
+            try await MediaTools.video(input, settings: settings, to: output, work: work)
+            return Product(item: output)
+
+        case .videoToGIF:
+            let output = out("gif")
+            let shortened = try await MediaTools.gif(input, to: output, work: work)
+            return Product(item: output, note: shortened
+                ? "GIFs get very big, so I used the first \(Int(MediaTools.gifSeconds)) seconds." : nil)
+
+        case .audio(let format, let small):
+            if !small, kind == .audio, ext == format.rawValue {
+                throw Nothing(reason: "Already an \(ext.uppercased()), so there was nothing to change.")
+            }
+            let output = out(format.rawValue)
+            try await MediaTools.audio(input, format: format, small: small, to: output, work: work)
+            return Product(item: output)
+
+        case .joinMedia:
+            let output = out(kind == .video ? "mp4" : "m4a")
+            try await MediaTools.join(inputs, video: kind == .video, to: output, work: work)
+            return Product(item: output)
+        }
+    }
+
+    private static func webName(_ url: URL, title: String?) -> String? {
+        url.isFileURL ? nil : OutputFile.safeName(title) ?? url.host ?? "Web page"
+    }
+
+    // MARK: - Predicting size
+
+    /// A guess at the total size of the new files, or nil when there's no good guess.
+    @MainActor
+    public static func estimatedSize(_ goal: Goal, on batch: Batch) async -> Int? {
+        guard goal.interaction == .none, let first = batch.urls.first, first.isFileURL else { return nil }
+        let total = batch.urls.reduce(0) { $0 + OutputFile.size(of: $1) }
+        guard total > 0 else { return nil }
+
+        func seconds() async -> Double? {
+            var sum = 0.0
+            for url in batch.urls {
+                guard let value = try? await AVURLAsset(url: url).load(.duration).seconds else { return nil }
+                sum += value
+            }
+            return sum
+        }
+
+        switch goal.operation {
+        case .video(let settings):
+            if let target = settings.targetBytes {
+                return min(total, Int(Double(target) * 0.93) * batch.urls.count)
+            }
+            if let side = settings.maxShortSide {
+                guard let length = await seconds() else { return nil }
+                return min(total, Int((side >= 1080 ? 5_600_000.0 : 2_500_000) * length / 8))
+            }
+            return settings.hevc ? total * 6 / 10 : total
+
+        case .audio(let format, let small):
+            guard let length = await seconds() else { return nil }
+            let bits: Double = format == .wav ? 1_411_000 : small ? 96_000 : format == .mp3 ? 190_000 : 200_000
+            return Int(bits * length / 8)
+
+        case .image, .pdfShrink, .imagesToOnePDF, .rotate, .cropShape, .safeToShare, .scan:
+            // Tries it on the first file, then scales up for the rest.
+            if batch.kind == .video || batch.kind == .audio { return total }
+            let sample = goal.operation.combinesAll ? Array(batch.urls.prefix(2)) : [first]
+            let sampleSize = sample.reduce(0) { $0 + OutputFile.size(of: $1) }
+            // Big files would take too long to try.
+            guard sampleSize > 0, sampleSize < 40_000_000,
+                  let work = try? OutputFile.workFolder() else { return nil }
+            defer { OutputFile.discard(work) }
+            let results = await run(goal, on: Batch(kind: batch.kind, urls: sample),
+                                    options: RunOptions(outputFolder: work))
+            let made = results.flatMap(\.savedFiles).reduce(0) { $0 + OutputFile.size(of: $1) }
+            if made == 0 {
+                if case .skipped = results.first?.outcome { return total }
+                return nil
+            }
+            return Int(Double(made) / Double(sampleSize) * Double(total))
+
+        default:
+            return nil
+        }
     }
 }

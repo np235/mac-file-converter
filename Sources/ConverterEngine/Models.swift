@@ -1,23 +1,48 @@
+import CoreGraphics
 import Foundation
 import UniformTypeIdentifiers
 
 /// What sort of thing was dropped. Decides which buttons are shown.
-public enum FileKind: Equatable {
-    case image
-    case webPage   // a local .html file or a web address
+public enum FileKind: String, Codable, CaseIterable, Sendable {
+    case image, pdf, video, audio, text, document, webPage
+
+    public func title(count: Int) -> String {
+        let one: String
+        let many: String
+        switch self {
+        case .image: (one, many) = ("photo", "photos")
+        case .pdf: (one, many) = ("PDF", "PDFs")
+        case .video: (one, many) = ("video", "videos")
+        case .audio: (one, many) = ("sound file", "sound files")
+        case .text: (one, many) = ("text file", "text files")
+        case .document: (one, many) = ("document", "documents")
+        case .webPage: (one, many) = ("web page", "web pages")
+        }
+        return "\(count) \(count == 1 ? one : many)"
+    }
+
+    public var symbol: String {
+        switch self {
+        case .image: return "photo"
+        case .pdf: return "doc.richtext"
+        case .video: return "film"
+        case .audio: return "waveform"
+        case .text: return "doc.plaintext"
+        case .document: return "doc.text"
+        case .webPage: return "globe"
+        }
+    }
 }
 
-/// Formats the engine can write.
-public enum OutputFormat: String, CaseIterable, Identifiable {
-    case jpeg, png, heic, tiff, gif, pdf
+/// Image formats the engine can write.
+public enum OutputFormat: String, CaseIterable, Identifiable, Codable, Sendable {
+    case jpeg, png, heic, tiff, gif, webp, pdf
 
     public var id: String { rawValue }
 
-    public var displayName: String { rawValue.uppercased() }
+    public var displayName: String { self == .webp ? "WebP" : rawValue.uppercased() }
 
-    public var fileExtension: String {
-        self == .jpeg ? "jpg" : rawValue
-    }
+    public var fileExtension: String { self == .jpeg ? "jpg" : rawValue }
 
     public var type: UTType {
         switch self {
@@ -26,83 +51,224 @@ public enum OutputFormat: String, CaseIterable, Identifiable {
         case .heic: return .heic
         case .tiff: return .tiff
         case .gif: return .gif
+        case .webp: return .webP
         case .pdf: return .pdf
         }
     }
 
     /// Whether the quality setting changes anything.
     public var isLossy: Bool {
-        self == .jpeg || self == .heic || self == .pdf
+        self == .jpeg || self == .heic || self == .webp || self == .pdf
+    }
+
+    /// WebP needs an extra tool, so it is only offered when that is installed.
+    public static var available: [OutputFormat] {
+        allCases.filter { $0 != .webp || ExternalTool.cwebp.isInstalled }
     }
 }
 
-public struct ConversionSettings: Equatable {
+public struct ConversionSettings: Equatable, Codable, Sendable {
     public var format: OutputFormat
     /// 0 to 1. Only used by lossy formats.
     public var quality: Double
     /// Longest side in pixels. nil keeps the original size.
     public var maxPixelSize: Int?
+    /// Leaves out location, camera details and other hidden information.
+    public var removeDetails: Bool
 
-    public init(format: OutputFormat, quality: Double = 0.9, maxPixelSize: Int? = nil) {
+    public init(format: OutputFormat, quality: Double = 0.9, maxPixelSize: Int? = nil,
+                removeDetails: Bool = false) {
         self.format = format
         self.quality = quality
         self.maxPixelSize = maxPixelSize
+        self.removeDetails = removeDetails
     }
 }
 
-/// The four main actions. Combine and Extract arrive with PDF support.
-public enum MainAction: String, CaseIterable {
-    case convert = "Convert"
-    case shrink = "Shrink"
+public enum DocumentFormat: String, Codable, CaseIterable, Sendable {
+    case pdf, txt, rtf, html, docx, epub, md
 }
 
-/// One big button (or, later, one wheel slice).
-public struct Goal: Identifiable, Equatable {
+public enum AudioFormat: String, Codable, CaseIterable, Sendable {
+    case m4a, wav, mp3
+}
+
+public struct VideoSettings: Equatable, Codable, Sendable {
+    public enum Container: String, Codable, Sendable { case mp4, mov }
+    public var container: Container
+    /// Short side in pixels, e.g. 720. nil keeps the original size.
+    public var maxShortSide: Int?
+    /// HEVC makes smaller files that older devices may not play.
+    public var hevc: Bool
+    /// Squeeze under this many bytes.
+    public var targetBytes: Int?
+
+    public init(container: Container = .mp4, maxShortSide: Int? = nil, hevc: Bool = false,
+                targetBytes: Int? = nil) {
+        self.container = container
+        self.maxShortSide = maxShortSide
+        self.hevc = hevc
+        self.targetBytes = targetBytes
+    }
+}
+
+/// Everything the engine knows how to do.
+public enum Operation: Equatable, Codable, Sendable {
+    // Photos
+    case image(ConversionSettings)
+    case imageTargetSize
+    case imagesToOnePDF
+    case rotate(degrees: Int)
+    case cropShape(width: Int, height: Int)
+    case scan(combined: Bool)
+    case copyText
+    // Any kind
+    case safeToShare
+    // Web pages
+    case webPDF
+    case webText
+    // PDF
+    case pdfMerge
+    case pdfSplit
+    case pdfExtractPages
+    case pdfShrink(strong: Bool)
+    case pdfTargetSize
+    case pdfToImages(OutputFormat)
+    case pdfToText
+    case pdfSearchable
+    case pdfUnlock
+    // Text and documents
+    case document(DocumentFormat)
+    case documentsToOnePDF
+    // Video and sound
+    case video(VideoSettings)
+    case videoToGIF
+    case audio(AudioFormat, small: Bool)
+    case joinMedia
+
+    /// All the files become one new file.
+    public var combinesAll: Bool {
+        switch self {
+        case .imagesToOnePDF, .pdfMerge, .documentsToOnePDF, .joinMedia: return true
+        case .scan(let combined): return combined
+        default: return false
+        }
+    }
+}
+
+/// Extra information some buttons ask for before they can run.
+public enum Interaction: String, Codable, Sendable {
+    case none
+    case pageRange
+    case targetSize
+    /// Opens the screen that suggests new names.
+    case rename
+    /// Opens the editor for hiding private parts.
+    case redact
+    /// Opens the editor for cropping.
+    case crop
+}
+
+public enum MainAction: String, CaseIterable, Codable, Sendable {
+    case convert = "Convert"
+    case shrink = "Shrink"
+    case combine = "Combine"
+    case extract = "Extract"
+    case tidy = "Tidy up"
+}
+
+/// One big button, or one wheel slice.
+public struct Goal: Identifiable, Equatable, Codable, Sendable {
     public let id: String
     public let action: MainAction
     public let title: String
     public let detail: String
     /// SF Symbol name.
     public let symbol: String
-    public let settings: ConversionSettings
+    public let operation: Operation
     /// Added to the new file's name, e.g. "Beach (email).jpg".
     public let nameSuffix: String?
+    public let interaction: Interaction
+    /// Shown straight away. Others sit behind "More options".
+    public let isMain: Bool
 
-    public init(id: String, action: MainAction, title: String, detail: String,
-                symbol: String, settings: ConversionSettings, nameSuffix: String? = nil) {
+    public init(id: String, action: MainAction, title: String, detail: String = "",
+                symbol: String = "doc", operation: Operation, nameSuffix: String? = nil,
+                interaction: Interaction = .none, isMain: Bool = true) {
         self.id = id
         self.action = action
         self.title = title
         self.detail = detail
         self.symbol = symbol
-        self.settings = settings
+        self.operation = operation
         self.nameSuffix = nameSuffix
+        self.interaction = interaction
+        self.isMain = isMain
     }
 }
 
 /// A group of same-kind inputs, ready to be processed together.
-public struct Batch: Equatable {
+public struct Batch: Equatable, Sendable {
     public let kind: FileKind
     public let urls: [URL]
+
+    public init(kind: FileKind, urls: [URL]) {
+        self.kind = kind
+        self.urls = urls
+    }
 }
 
-public enum Outcome: Equatable {
-    case saved(URL)
+/// Answers to the questions some buttons ask, plus where to save.
+public struct RunOptions: Sendable {
+    public var password: String?
+    /// Such as "1-3, 5".
+    public var pageRange: String
+    public var targetBytes: Int?
+    /// Save here and not beside the original.
+    public var outputFolder: URL?
+    /// Where PDFs of web addresses go, as they have no original. Default: Downloads.
+    public var webOutputFolder: URL?
+
+    public init(password: String? = nil, pageRange: String = "", targetBytes: Int? = nil,
+                outputFolder: URL? = nil, webOutputFolder: URL? = nil) {
+        self.password = password
+        self.pageRange = pageRange
+        self.targetBytes = targetBytes
+        self.outputFolder = outputFolder
+        self.webOutputFolder = webOutputFolder
+    }
+}
+
+public enum Outcome: Equatable, Sendable {
+    /// One or more new files (or a folder of them).
+    case saved([URL], note: String? = nil)
     /// Nothing needed doing, with the reason.
     case skipped(String)
     case failed(String)
+    /// The file is locked. Run again with a password.
+    case needsPassword(String)
 }
 
-public struct FileResult: Identifiable, Equatable {
+public struct FileResult: Identifiable, Equatable, Sendable {
     public let id = UUID()
     public let input: URL
     public let outcome: Outcome
+
+    public init(input: URL, outcome: Outcome) {
+        self.input = input
+        self.outcome = outcome
+    }
+
+    public var savedFiles: [URL] {
+        if case .saved(let urls, _) = outcome { return urls }
+        return []
+    }
 }
 
 /// Errors whose messages are written for a non-technical person.
 public enum ConversionError: LocalizedError, Equatable {
     case nothingDropped
-    case folder
+    case emptyFolder
     case unsupported(String)
     case mixedKinds
     case missing(String)
@@ -111,17 +277,26 @@ public enum ConversionError: LocalizedError, Equatable {
     case readOnlyFolder
     case badAddress
     case pageFailed(String)
+    case passwordNeeded(String)
+    case wrongPassword
+    case badPageRange(Int)
+    case noText(String)
+    case noSound(String)
+    case tooBigForTarget
+    case needsTool(String)
+    case toolFailed(String)
+    case mediaFailed(String)
 
     public var errorDescription: String? {
         switch self {
         case .nothingDropped:
             return "There was nothing to open. Try dropping the file again."
-        case .folder:
-            return "Folders aren't supported yet. Open the folder and drop the files inside it."
+        case .emptyFolder:
+            return "That folder has no files I can work with."
         case .unsupported(let name):
-            return "I can't work with “\(name)” yet. Try a photo or a web page."
+            return "I can't work with “\(name)” yet."
         case .mixedKinds:
-            return "Please drop photos and web pages separately."
+            return "Please drop one type of file at a time."
         case .missing(let name):
             return "I can't find “\(name)”. It may have been moved or deleted."
         case .unreadable(let name):
@@ -134,6 +309,24 @@ public enum ConversionError: LocalizedError, Equatable {
             return "That doesn't look like a web address. It should be something like example.com."
         case .pageFailed(let reason):
             return "That web page couldn't be opened. \(reason)"
+        case .passwordNeeded(let name):
+            return "“\(name)” is password-protected. Type the password to carry on."
+        case .wrongPassword:
+            return "That password didn't work. Check it and try again."
+        case .badPageRange(let count):
+            return "I didn't understand those page numbers. This file has pages 1 to \(count). Try something like 1-3, 5."
+        case .noText(let name):
+            return "I couldn't find any words in “\(name)”."
+        case .noSound(let name):
+            return "“\(name)” has no sound."
+        case .tooBigForTarget:
+            return "I couldn't get it that small. Try a bigger size limit."
+        case .needsTool(let tool):
+            return "This needs an extra free tool called \(tool), which isn't installed on this Mac."
+        case .toolFailed(let name):
+            return "“\(name)” couldn't be converted. It may be damaged or an unusual type."
+        case .mediaFailed(let name):
+            return "“\(name)” couldn't be processed. It may be damaged or protected."
         }
     }
 }
