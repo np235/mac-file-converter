@@ -35,6 +35,9 @@ opens when pressed.
 
 Combine appears when there is more than one file.
 
+After **Undo** on the done screen, **Back** returns to the same file so you can
+pick something else. **Convert another** starts again with a new file.
+
 Extra, from the window:
 
 - **Recent** (Cmd+Y): earlier work, with Undo. Undo moves new files to the Trash

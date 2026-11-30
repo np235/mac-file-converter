@@ -130,6 +130,13 @@ struct DoneView: View {
                         .help(report.isRename ? "Put the old names back" : "Move the new files to the Trash")
                     }
                 }
+                // After undoing, the same file can be turned into something else.
+                if undone && model.stillThere(report.batch) != nil {
+                    Button("Back") { model.goBack(to: report.batch) }
+                        .mainButton()
+                        .keyboardShortcut(.defaultAction)
+                        .help("Choose something else for the same file")
+                }
                 Button("Convert another", action: model.startOver)
                     .keyboardShortcut(.cancelAction)
             }

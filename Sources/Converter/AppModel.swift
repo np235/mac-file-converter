@@ -215,6 +215,19 @@ final class AppModel: ObservableObject {
         errorMessage = nil
     }
 
+    /// The same files again, for choosing something else. Ones that are gone are
+    /// left out, and nil means none are left.
+    func stillThere(_ batch: Batch) -> Batch? {
+        let urls = batch.urls.filter { !$0.isFileURL || FileManager.default.fileExists(atPath: $0.path) }
+        return urls.isEmpty ? nil : Batch(kind: batch.kind, urls: urls)
+    }
+
+    func goBack(to batch: Batch) {
+        guard !isBusy, let batch = stillThere(batch) else { return }
+        screen = .choose(batch)
+        errorMessage = nil
+    }
+
     func showHistory() {
         guard !isBusy else { return }
         showWindow()
