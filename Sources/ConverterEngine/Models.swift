@@ -6,6 +6,12 @@ import UniformTypeIdentifiers
 public enum FileKind: String, Codable, CaseIterable, Sendable {
     case image, pdf, video, audio, text, document, webPage
 
+    /// The plural, for menus: "Photos", "PDFs".
+    public var label: String {
+        let words = title(count: 2).dropFirst(2)
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+
     public func title(count: Int) -> String {
         let one: String
         let many: String
@@ -144,6 +150,7 @@ public enum Operation: Equatable, Codable, Sendable {
     case video(VideoSettings)
     case videoToGIF
     case audio(AudioFormat, small: Bool)
+    case audioTargetSize
     case joinMedia
 
     /// All the files become one new file.

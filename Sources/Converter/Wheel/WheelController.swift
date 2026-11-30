@@ -92,9 +92,9 @@ final class WheelController {
         let all = Engine.goals(for: batch)
         var goals: [Goal]
         if ring == .tools {
-            let ids = ["email", "small", "pdf-email", "pdf-small", "video-smaller", "video-email",
+            let ids = ["email", "small", "pdf-email", "pdf-small", "video-smaller",
                        "audio-small", "target", "rotate-left", "rotate-right", "crop", "square",
-                       "wide", "split", "pages", "gif"]
+                       "wide", "tall", "split", "pages"]
             goals = ids.compactMap { id in all.first { $0.id == id } }
         } else {
             goals = all.filter(\.isMain)

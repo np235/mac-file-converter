@@ -22,8 +22,8 @@ you copied.
 |---|---|---|
 | Photos | PDF, JPEG, email size, searchable PDF, safe to share, rename, hide private parts, all in one PDF | PNG, crop, rotate, size limit, words, formats, before and after |
 | PDFs | Email size, searchable, safe to share, hide private parts, pull out pages, join, words | Split, pages as pictures, size limit, rotate, remove password |
-| Videos | MP4, GIF, email size, 720p, sound only, safe to share, join | Size limit, HEVC, MOV, MP3, rotate |
-| Sound | M4A, MP3, WAV, smaller, safe to share, join | |
+| Videos | MP4, GIF, email size, 720p, sound only, safe to share, join | Size limit, crop, HEVC, MOV, MP3, rotate |
+| Sound | M4A, MP3, WAV, smaller, safe to share, join | Size limit |
 | Text and documents | PDF, Word, plain text, join, e-book | Web page, rich text, Markdown, rename |
 | Web page or address | PDF, words | |
 

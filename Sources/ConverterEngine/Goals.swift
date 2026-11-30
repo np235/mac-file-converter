@@ -237,6 +237,15 @@ extension Engine {
             Goal(id: "rotate-left", action: .tidy, title: "Turn left", symbol: "rotate.left",
                  operation: .rotate(degrees: 270), nameSuffix: "turned", isMain: false),
         ]
+        for (id, title, detail, symbol, width, height) in [
+            ("square", "Make it square", "Crops the middle", "square", 1, 1),
+            ("wide", "Make it widescreen", "Crops to 16 by 9", "rectangle", 16, 9),
+            ("tall", "Make it upright", "For phone screens, 9 by 16", "rectangle.portrait", 9, 16),
+        ] {
+            goals.append(Goal(id: id, action: .tidy, title: title, detail: detail, symbol: symbol,
+                              operation: .cropShape(width: width, height: height), nameSuffix: id,
+                              isMain: false))
+        }
         if ExternalTool.ffmpeg.isInstalled {
             goals.append(Goal(id: "sound-mp3", action: .extract, title: "Sound as MP3", symbol: "music.note",
                               operation: .audio(.mp3, small: false), isMain: false))
@@ -269,6 +278,9 @@ extension Engine {
             Goal(id: "audio-small", action: .shrink, title: "Smaller file", detail: "Fine for speech and email",
                  symbol: "arrow.down.right.and.arrow.up.left", operation: .audio(.m4a, small: true),
                  nameSuffix: "small"),
+            Goal(id: "target", action: .shrink, title: "Fit under a size", detail: "You choose the limit",
+                 symbol: "gauge.with.dots.needle.33percent", operation: .audioTargetSize,
+                 nameSuffix: "smaller", interaction: .targetSize, isMain: false),
             Goal(id: "audio-safe", action: .tidy, title: "Safe to share", detail: "Removes hidden tags",
                  symbol: "lock.shield", operation: .safeToShare, nameSuffix: "safe"),
         ]

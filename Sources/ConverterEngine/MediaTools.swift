@@ -429,6 +429,66 @@ enum MediaTools {
         }
     }
 
+    /// Cuts the picture down to a shape, keeping the middle.
+    /// - Returns: false if the video already has that shape.
+    static func crop(_ input: URL, shape: CGSize, to output: URL, work: URL) async throws -> Bool {
+        let name = input.lastPathComponent
+        let asset = try await open(input, video: true, work: work)
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else {
+            throw ConversionError.mediaFailed(name)
+        }
+        let natural = try await track.load(.naturalSize)
+        let preferred = try await track.load(.preferredTransform)
+        // The size as watched, after any rotation.
+        let shown = CGRect(origin: .zero, size: natural).applying(preferred)
+        let area = ImageConverter.centredArea(imageWidth: Int(shown.width), imageHeight: Int(shown.height),
+                                              shape: shape)
+        if area.width > 0.999 && area.height > 0.999 { return false }
+
+        let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
+        layer.setTransform(preferred.concatenating(CGAffineTransform(
+            translationX: -shown.minX - area.minX * shown.width,
+            y: -shown.minY - area.minY * shown.height)), at: .zero)
+        let step = AVMutableVideoCompositionInstruction()
+        step.timeRange = CMTimeRange(start: .zero, duration: try await asset.load(.duration))
+        step.layerInstructions = [layer]
+        let layout = AVMutableVideoComposition()
+        // Video sizes must be even numbers.
+        layout.renderSize = CGSize(width: (area.width * shown.width / 2).rounded(.down) * 2,
+                                   height: (area.height * shown.height / 2).rounded(.down) * 2)
+        let rate = try await track.load(.nominalFrameRate)
+        layout.frameDuration = CMTime(value: 1, timescale: CMTimeScale(min(60, max(1, rate.rounded()))))
+        layout.instructions = [step]
+        try await export(asset, preset: AVAssetExportPresetHighestQuality, to: output, type: .mp4,
+                         name: name) { $0.videoComposition = layout }
+        return true
+    }
+
+    /// Saves M4A sound no bigger than `bytes`.
+    static func audio(_ input: URL, under bytes: Int, to output: URL, work: URL) async throws {
+        let name = input.lastPathComponent
+        if await AVURLAsset(url: input).hasNoSound { throw ConversionError.noSound(name) }
+        let asset = try await open(input, video: false, work: work)
+        let seconds = max(0.1, try await asset.load(.duration).seconds)
+        var budget = Double(bytes) * 8 * 0.94 / seconds
+        let sound = try await soundOnly(asset)
+        for _ in 0..<3 {
+            guard budget >= 20_000 else { break }
+            // Fewer bits sound better as one channel, and very few need a lower sample rate.
+            let stereo = budget >= 96_000
+            let sampleRate = budget >= 40_000 ? 44_100 : 22_050
+            let limit = stereo ? 256_000.0 : sampleRate == 44_100 ? 96_000 : 40_000
+            try? FileManager.default.removeItem(at: output)
+            try await transcode(sound, to: output, type: .m4a, name: name, video: nil, audio: [
+                AVFormatIDKey: kAudioFormatMPEG4AAC, AVNumberOfChannelsKey: stereo ? 2 : 1,
+                AVSampleRateKey: sampleRate, AVEncoderBitRateKey: Int(min(budget, limit)),
+            ])
+            if OutputFile.size(of: output) <= bytes { return }
+            budget = min(budget, limit) * 0.75
+        }
+        throw ConversionError.tooBigForTarget
+    }
+
     /// Copies the sound and picture while leaving out location, device and other tags.
     static func removeDetails(_ input: URL, to output: URL) async throws {
         let name = input.lastPathComponent

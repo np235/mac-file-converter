@@ -239,6 +239,14 @@ public enum Engine {
             return Product(item: output)
 
         case .cropShape(let width, let height):
+            if kind == .video {
+                let output = out("mp4")
+                guard try await MediaTools.crop(input, shape: CGSize(width: width, height: height),
+                                                to: output, work: work) else {
+                    throw Nothing(reason: "It's already that shape.")
+                }
+                return Product(item: output)
+            }
             let image = try ImageConverter.load(input)
             let area = ImageConverter.centredArea(imageWidth: image.width, imageHeight: image.height,
                                                   shape: CGSize(width: width, height: height))
@@ -414,6 +422,13 @@ public enum Engine {
             }
             let output = out(format.rawValue)
             try await MediaTools.audio(input, format: format, small: small, to: output, work: work)
+            return Product(item: output)
+
+        case .audioTargetSize:
+            guard let target = options.targetBytes else { throw ConversionError.tooBigForTarget }
+            if OutputFile.size(of: input) <= target { throw Nothing(reason: "It's already under that size.") }
+            let output = out("m4a")
+            try await MediaTools.audio(input, under: target, to: output, work: work)
             return Product(item: output)
 
         case .joinMedia:

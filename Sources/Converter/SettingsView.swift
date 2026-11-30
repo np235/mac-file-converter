@@ -117,7 +117,7 @@ private struct RecipeSettings: View {
                     HStack {
                         VStack(alignment: .leading) {
                             Text(recipe.name).appFont(.strong)
-                            Note("\(recipe.kind.rawValue.capitalized): "
+                            Note("\(recipe.kind.label): "
                                  + recipe.steps.map { title($0, recipe.kind) }.joined(separator: " → "))
                         }
                         Spacer()
@@ -135,7 +135,7 @@ private struct RecipeSettings: View {
                 TextField("Name, e.g. Ready to post", text: $name)
                     .textFieldStyle(.roundedBorder)
                 Picker("For", selection: $kind) {
-                    ForEach(FileKind.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                    ForEach(FileKind.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
                 .frame(width: 180)
                 .onChange(of: kind) { _ in steps = [] }
@@ -206,7 +206,7 @@ private struct FolderSettings: View {
                 Button(folder?.lastPathComponent ?? "Choose folder…", action: chooseFolder)
                 Picker("For", selection: $kind) {
                     ForEach(FileKind.allCases.filter { $0 != .webPage }, id: \.self) {
-                        Text($0.rawValue.capitalized).tag($0)
+                        Text($0.label).tag($0)
                     }
                 }
                 .frame(width: 180)

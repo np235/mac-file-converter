@@ -81,6 +81,30 @@ func mediaChecks(_ folder: URL) async throws {
         check(m.video == CGSize(width: 720, height: 1280), "video turned: \(String(describing: m.video))")
     } else { check(false, "turn video") }
 
+    for (id, size) in [("square", CGSize(width: 720, height: 720)), ("tall", CGSize(width: 404, height: 720))] {
+        if let out = saved(try await run(id, [clip])) {
+            let m = await media(out)
+            check(m.video == size && m.sound && abs(m.seconds - 5) < 0.3, "video \(id): \(String(describing: m.video))")
+        } else { check(false, "video \(id)") }
+    }
+    check(skipped(try await run("wide", [clip])), "widescreen video left alone")
+    // The crop keeps the middle, also after turning.
+    if let tall = saved(try await run("rotate-right", [clip])),
+       let out = saved(try await run("square", [tall])) {
+        check(await media(out).video == CGSize(width: 720, height: 720), "turned video crops square")
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: out))
+        generator.appliesPreferredTrackTransform = true
+        // Frame 40 has the white square moving across the middle.
+        let picture = try await generator.image(at: CMTime(value: 40, timescale: 30)).image
+        let copy = canvas(picture.width, picture.height)
+        copy.draw(picture, in: CGRect(x: 0, y: 0, width: picture.width, height: picture.height))
+        let pixels = copy.data!.bindMemory(to: UInt8.self, capacity: picture.width * picture.height * 4)
+        var dark = 0
+        for i in stride(from: 0, to: picture.width * picture.height * 4, by: 4)
+        where Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2]) < 30 { dark += 1 }
+        check(dark < picture.width * picture.height / 100, "no black bars after cropping (\(dark))")
+    } else { check(false, "turned crop") }
+
     if let out = saved(try await run("video-safe", [clip])) {
         let m = await media(out)
         check(m.metadata == 0 && m.sound && m.video != nil, "location removed from video (\(m.metadata))")
@@ -108,6 +132,19 @@ func mediaChecks(_ folder: URL) async throws {
     if let out = saved(try await run("join", [tone, m4a])) {
         check(abs(await media(out).seconds - 8) < 0.4, "joined sound")
     } else { check(false, "join sound") }
+
+    let longTone = folder.appendingPathComponent("long.wav")
+    try makeTone(longTone, seconds: 60)
+    for limit in [2_000_000, 700_000, 300_000, 180_000] {
+        if let out = saved(try await run("target", [longTone], RunOptions(targetBytes: limit))) {
+            let m = await media(out)
+            check(OutputFile.size(of: out) <= limit && abs(m.seconds - 60) < 0.5,
+                  "sound under \(limit / 1000) KB (\(OutputFile.size(of: out)))")
+        } else { check(false, "sound under \(limit)") }
+    }
+    let impossible = try await run("target", [longTone], RunOptions(targetBytes: 20_000))
+    if case .failed = impossible.first?.outcome { check(true, "impossible sound size explained") }
+    else { check(false, "impossible sound size") }
 
     // Formats Apple can't read, through FFmpeg.
     guard let ffmpeg = ExternalTool.ffmpeg.url?.path else { check(false, "FFmpeg installed"); return }
