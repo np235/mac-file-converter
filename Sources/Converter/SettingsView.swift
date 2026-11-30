@@ -133,7 +133,7 @@ private struct RecipeSettings: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .glassCard(10)
+            .glassCard(18)
             .frame(minHeight: 120)
 
             Text("New recipe").appFont(.strong)
@@ -206,7 +206,7 @@ private struct FolderSettings: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .glassCard(10)
+            .glassCard(18)
             .frame(minHeight: 140)
 
             Text("Watch another folder").appFont(.strong)

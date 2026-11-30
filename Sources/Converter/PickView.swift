@@ -16,18 +16,14 @@ struct PickView: View {
                             model.screen = .choose(batch)
                         } label: {
                             HStack(spacing: 14) {
-                                Image(systemName: batch.kind.symbol)
-                                    .font(.system(size: 28))
-                                    .foregroundStyle(Color.brand)
-                                    .frame(width: 44)
-                                    .accessibilityHidden(true)
+                                IconBadge(symbol: batch.kind.symbol, size: 48)
                                 Text(batch.kind.title(count: batch.urls.count).capitalizedFirst)
                                     .appFont(.title)
                                 Spacer()
                                 Image(systemName: "chevron.right").foregroundStyle(.secondary)
                             }
                             .padding(18)
-                            .glassCard(14)
+                            .glassCard(24, interactive: true)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)

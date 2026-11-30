@@ -37,6 +37,8 @@ struct DoneView: View {
 
     @State private var password = ""
     @State private var undone = false
+    /// What was answered to "keep or delete?".
+    @State private var answer: String?
 
     private var results: [FileResult] { report.results }
     private var saved: [URL] { results.flatMap(\.savedFiles) }
@@ -111,10 +113,14 @@ struct DoneView: View {
                 }
             }
 
+            if !undone {
+                originalsQuestion
+            }
+
             HStack(spacing: 12) {
                 if !saved.isEmpty && !undone {
                     Button("Show in folder") { model.reveal(saved) }
-                        .buttonStyle(.borderedProminent)
+                        .mainButton()
                         .keyboardShortcut(.defaultAction)
                     if let entry = report.entry {
                         Button("Undo") {
@@ -128,6 +134,45 @@ struct DoneView: View {
                     .keyboardShortcut(.cancelAction)
             }
             .controlSize(.large)
+        }
+    }
+
+    @ViewBuilder
+    private var originalsQuestion: some View {
+        if let answer {
+            Text(answer)
+                .appFont(.large)
+                .foregroundStyle(.secondary)
+        } else {
+            let originals = report.originals
+            if !originals.isEmpty {
+                let one = originals.count == 1
+                VStack(spacing: 10) {
+                    Text(one ? "Keep the original file?" : "Keep the \(originals.count) original files?")
+                        .appFont(.heading)
+                    Text("Deleted files go to the Trash, so you can get them back.")
+                        .appFont(.small)
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 12) {
+                        Button(one ? "Keep original" : "Keep originals") {
+                            answer = one ? "Original kept." : "Originals kept."
+                        }
+                        Button(one ? "Delete original" : "Delete originals", role: .destructive) {
+                            if model.deleteOriginals(originals, for: report.entry) {
+                                answer = one ? "Original moved to the Trash."
+                                             : "Originals moved to the Trash."
+                            } else {
+                                answer = "Some originals were left where they are."
+                            }
+                        }
+                        .foregroundStyle(.red)
+                    }
+                    .controlSize(.large)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity)
+                .glassCard(20)
+            }
         }
     }
 
@@ -160,7 +205,7 @@ struct ResultRow: View {
             }
         }
         .padding(10)
-        .glassCard(10)
+        .glassCard(18)
         // A finished file can be dragged straight into an email or folder.
         .onDrag {
             result.savedFiles.first.flatMap { NSItemProvider(contentsOf: $0) } ?? NSItemProvider()

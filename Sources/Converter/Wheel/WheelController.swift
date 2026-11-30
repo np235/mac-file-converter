@@ -9,12 +9,14 @@ private final class WheelPanel: NSPanel {
 /// Shows the wheel of file types at the pointer.
 @MainActor
 final class WheelController {
+    private let model: AppModel
     private let runner: QuickRunner
     private let view = WheelView(frame: NSRect(x: 0, y: 0, width: WheelView.side, height: WheelView.side))
     private var panel: NSPanel?
     private var urls: [URL] = []
 
-    init(runner: QuickRunner) {
+    init(model: AppModel, runner: QuickRunner) {
+        self.model = model
         self.runner = runner
         view.close = { [weak self] in self?.close() }
     }
@@ -26,17 +28,12 @@ final class WheelController {
         if isOpen && urls == self.urls { return }
         self.urls = urls
         let (slices, heading) = content(for: urls)
-        guard !slices.isEmpty else {
-            close()
-            runner.say(heading, "Drag one type of file at a time, or open them in Converter.")
-            return
-        }
         let panel = self.panel ?? makePanel()
         self.panel = panel
         view.show(slices, heading: heading, urls: urls)
 
         if !isOpen {
-            let side = WheelView.side
+            let side = WheelView.side + WheelView.margin * 2
             var origin = CGPoint(x: point.x - side / 2, y: point.y - side / 2)
             let screen = NSScreen.screens.first { $0.frame.contains(point) } ?? NSScreen.main
             if let area = screen?.visibleFrame {
@@ -47,7 +44,6 @@ final class WheelController {
             panel.setFrameOrigin(origin)
         }
         panel.orderFrontRegardless()
-        panel.invalidateShadow()
         panel.makeKey()
         panel.makeFirstResponder(view)
     }
@@ -57,35 +53,45 @@ final class WheelController {
     }
 
     private func makePanel() -> NSPanel {
-        let panel = WheelPanel(contentRect: view.frame, styleMask: [.borderless, .nonactivatingPanel],
+        let content = WheelView.onGlass(view)
+        let panel = WheelPanel(contentRect: content.frame, styleMask: [.borderless, .nonactivatingPanel],
                                backing: .buffered, defer: false)
         panel.level = .popUpMenu
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        // The glass casts its own shadow.
+        panel.hasShadow = false
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.acceptsMouseMovedEvents = true
-
-        // Frosted glass behind, drawing and dropping on top.
-        let holder = NSView(frame: view.frame)
-        holder.addSubview(WheelView.glass())
-        holder.addSubview(view)
-        panel.contentView = holder
+        panel.contentView = content
         return panel
     }
 
     // MARK: - Choices
 
-    /// The file types these files can become, and a few words about what is being dragged.
-    /// No slices means the wheel can't help.
+    /// The file types these files can become, then "Open app", and a few words
+    /// about what is being dragged.
     func content(for urls: [URL]) -> ([WheelSlice], String) {
-        guard let batches = try? Engine.batches(for: urls) else { return ([], "Can't convert these") }
-        guard batches.count == 1, let batch = batches.first else { return ([], "Mixed files") }
+        let open = WheelSlice(title: "Open app", symbol: "arrow.up.forward.app") { [weak self] urls in
+            self?.openApp(urls)
+        }
+        guard let batches = try? Engine.batches(for: urls) else { return ([open], "Can't convert these") }
+        guard batches.count == 1, let batch = batches.first else { return ([open], "Mixed files") }
 
         let slices = Engine.formatChoices(for: batch).map { goal in slice(goal, batch) }
-        return (slices, batch.kind.title(count: batch.urls.count).capitalizedFirst)
+        return (slices + [open], batch.kind.title(count: batch.urls.count).capitalizedFirst)
+    }
+
+    /// Goes straight to the window with these files loaded.
+    private func openApp(_ urls: [URL]) {
+        model.showWindow()
+        if model.isBusy {
+            runner.say("Converter is busy", "Wait for the current job, then try again.")
+        } else {
+            model.open(urls)
+        }
     }
 
     /// The dropped files of the kind this choice was made for. Dropping a

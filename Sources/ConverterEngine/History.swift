@@ -11,6 +11,8 @@ public struct HistoryEntry: Identifiable, Codable, Equatable, Sendable {
     public let title: String
     public var made: [URL]
     public var renames: [Rename]
+    /// Originals the user chose to delete: where each was, and where it is in the Trash.
+    public var binned: [Rename]?
 }
 
 @MainActor
@@ -43,11 +45,48 @@ public final class History: ObservableObject {
         return entry
     }
 
-    /// Moves new files to the Trash and puts old names back. Nothing is deleted for good.
+    /// Moves originals to the Trash, and remembers them so Undo can bring them back.
+    /// Nothing is deleted for good.
+    /// - Returns: a message if something couldn't be moved.
+    @discardableResult
+    public func bin(_ originals: [URL], for entry: HistoryEntry?) -> String? {
+        var moved: [HistoryEntry.Rename] = []
+        var problems = 0
+        for url in originals {
+            var trashed: NSURL?
+            do {
+                try FileManager.default.trashItem(at: url, resultingItemURL: &trashed)
+                if let trashed = trashed as URL? { moved.append(.init(from: url, to: trashed)) }
+            } catch {
+                problems += 1
+            }
+        }
+        if let index = entries.firstIndex(where: { $0.id == entry?.id }) {
+            entries[index].binned = (entries[index].binned ?? []) + moved
+            persist()
+        }
+        return problems == 0 ? nil
+            : "\(problems) original file(s) couldn't be moved to the Trash, so they were left where they are."
+    }
+
+    /// Brings deleted originals back, moves new files to the Trash and puts old
+    /// names back. Nothing is deleted for good.
     /// - Returns: a message if something couldn't be undone.
     @discardableResult
     public func undo(_ entry: HistoryEntry) -> String? {
+        // The remembered copy knows about anything deleted since the caller got theirs.
+        let entry = entries.first { $0.id == entry.id } ?? entry
         let files = FileManager.default
+        var lost = 0
+        for original in entry.binned ?? [] {
+            do { try files.moveItem(at: original.to, to: original.from) } catch { lost += 1 }
+        }
+        // Without the original, the new file may be the only copy left, so it stays.
+        if lost > 0 {
+            entries.removeAll { $0.id == entry.id }
+            persist()
+            return "\(lost) original file(s) couldn't be brought back from the Trash, so I kept the new files."
+        }
         var problems = 0
         for url in entry.made where files.fileExists(atPath: url.path) {
             do { try files.trashItem(at: url, resultingItemURL: nil) } catch { problems += 1 }

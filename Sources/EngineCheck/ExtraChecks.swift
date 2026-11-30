@@ -39,6 +39,42 @@ func extraChecks(_ folder: URL) async throws {
     history.undo(history.entries[0])
     check(FileManager.default.fileExists(atPath: photo.path), "undo puts the old name back")
 
+    // Keep or delete the original.
+    let keeper = folder.appendingPathComponent("keeper.png")
+    makeImage(keeper, type: .png, width: 200, height: 150)
+    let converted = try await run("jpeg", [keeper])
+    check(FileManager.default.fileExists(atPath: keeper.path), "converting leaves the original")
+    check(Engine.originals(replacedBy: converted) == [keeper], "the original is offered for deleting")
+    let log = History(file: nil)
+    let made1 = log.record("JPEG", results: converted)!
+    check(log.bin([keeper], for: made1) == nil
+          && !FileManager.default.fileExists(atPath: keeper.path), "delete moves the original away")
+    check(log.entries[0].binned?.count == 1
+          && FileManager.default.fileExists(atPath: log.entries[0].binned![0].to.path), "it is in the Trash")
+    check(Engine.originals(replacedBy: converted).isEmpty, "nothing left to ask about")
+    // The caller's older copy of the entry still brings the original back.
+    check(log.undo(made1) == nil && FileManager.default.fileExists(atPath: keeper.path)
+          && !FileManager.default.fileExists(atPath: converted[0].savedFiles[0].path),
+          "undo restores the original and removes the new file")
+    // If the Trash was emptied, the new file is the only copy and must stay.
+    let again = try await run("jpeg", [keeper])
+    let made2 = log.record("JPEG", results: again)!
+    log.bin([keeper], for: made2)
+    try FileManager.default.removeItem(at: log.entries[0].binned![0].to)
+    check(log.undo(made2) != nil && FileManager.default.fileExists(atPath: again[0].savedFiles[0].path),
+          "undo keeps the new file when the original is gone")
+    check(Engine.originals(replacedBy: [FileResult(input: photo, outcome: .failed("x")),
+                                        FileResult(input: photo, outcome: .skipped("y"))]).isEmpty,
+          "nothing offered after a failure or skip")
+    let second = folder.appendingPathComponent("second.png")
+    makeImage(second, type: .png, width: 200, height: 150)
+    let pair = try Engine.batch(for: [photo, second])
+    let joined = await Engine.run(Engine.goal(id: "one-pdf", for: pair)!, on: pair)
+    check(Engine.originals(replacedBy: joined, batch: pair, combined: true) == [photo, second],
+          "joining offers every original")
+    check(Engine.combinesFiles(Recipe(name: "j", kind: .image, steps: ["one-pdf"]))
+          && !Engine.combinesFiles(chain), "recipes that join are recognised")
+
     // Watched folder.
     let inbox = folder.appendingPathComponent("inbox")
     try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)

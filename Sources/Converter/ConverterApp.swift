@@ -39,7 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var mainWindow: NSWindow?
     private var settingsWindow: NSWindow?
     private lazy var runner = QuickRunner(model: model)
-    private lazy var wheel = WheelController(runner: runner)
+    private lazy var wheel = WheelController(model: model, runner: runner)
     private let dragWatcher = DragWatcher()
     private let folderWatcher = FolderWatcher()
     private var folderTimer: Timer?
@@ -102,7 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let saved = results.flatMap(\.savedFiles)
                 let entry = model.history.record("Watched folder", results: results)
                 runner.report(title: rule.folder.lastPathComponent, results: results, saved: saved,
-                              entry: entry)
+                              entry: entry, originals: Engine.originals(replacedBy: results))
             }
         }
     }
@@ -142,6 +142,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Lets the desktop show through, title bar included.
         window.styleMask.insert(.fullSizeContentView)
         window.titlebarAppearsTransparent = true
+        // An empty toolbar gives the rounder corners of current Mac windows.
+        if #available(macOS 26.0, *) {
+            window.toolbar = NSToolbar()
+            window.toolbarStyle = .unified
+        }
         window.isOpaque = false
         window.backgroundColor = .clear
         window.isReleasedWhenClosed = false

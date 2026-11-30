@@ -2,6 +2,11 @@ import AppKit
 import ConverterEngine
 import SwiftUI
 
+/// Takes clicks straight away, though the notice never comes to the front.
+private final class FirstClickHost<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 /// What the small corner notice is showing.
 @MainActor
 final class Notice: ObservableObject {
@@ -10,6 +15,8 @@ final class Notice: ObservableObject {
     @Published var working = false
     @Published var files: [URL] = []
     @Published var canUndo = false
+    /// How many originals are waiting for "keep or delete?".
+    @Published var asking = 0
 }
 
 /// Runs jobs started away from the main window (wheel and watched folders)
@@ -23,6 +30,8 @@ final class QuickRunner {
     private var hiding: Task<Void, Never>?
     private var queue: [@MainActor () async -> Void] = []
     private var entry: HistoryEntry?
+    /// Originals not yet answered for. Later jobs add to the same question.
+    private var unanswered: [(originals: [URL], entry: HistoryEntry?)] = []
 
     init(model: AppModel) {
         self.model = model
@@ -40,7 +49,8 @@ final class QuickRunner {
         enqueue(recipe.name) {
             let results = await Engine.run(recipe, on: batch)
             self.finish(recipe.name, results,
-                        Report(results: results, batch: batch, goal: nil, options: RunOptions()))
+                        Report(results: results, batch: batch, goal: nil, options: RunOptions(),
+                               combined: Engine.combinesFiles(recipe)))
         }
     }
 
@@ -81,12 +91,15 @@ final class QuickRunner {
             model.screen = .done(report)
             return
         }
-        self.report(title: title, results: results, saved: saved, entry: entry)
+        self.report(title: title, results: results, saved: saved, entry: entry,
+                    originals: report.originals)
     }
 
     /// Shows how a job went.
-    func report(title: String, results: [FileResult], saved: [URL], entry: HistoryEntry?) {
+    func report(title: String, results: [FileResult], saved: [URL], entry: HistoryEntry?,
+                originals: [URL] = []) {
         self.entry = entry
+        if !originals.isEmpty { unanswered.append((originals, entry)) }
         var detail: String
         if saved.count == 1 {
             detail = saved[0].lastPathComponent
@@ -118,16 +131,19 @@ final class QuickRunner {
         notice.working = working
         notice.files = files
         notice.canUndo = canUndo
+        notice.asking = working ? 0 : unanswered.reduce(0) { $0 + $1.originals.count }
 
         let panel = self.panel ?? makePanel()
         self.panel = panel
+        panel.setContentSize(NSSize(width: NoticeView.width, height: NoticeView.height(notice.asking)))
         if let area = NSScreen.main?.visibleFrame {
             panel.setFrameOrigin(CGPoint(x: area.maxX - panel.frame.width - 16, y: area.maxY - panel.frame.height - 16))
         }
         panel.orderFrontRegardless()
 
         hiding?.cancel()
-        guard !working else { return }
+        // A question stays until it is answered or closed.
+        guard !working, notice.asking == 0 else { return }
         hiding = Task {
             try? await Task.sleep(nanoseconds: 8_000_000_000)
             if !Task.isCancelled { close() }
@@ -139,6 +155,25 @@ final class QuickRunner {
         panel?.orderOut(nil)
     }
 
+    /// Closing the notice without answering keeps the originals.
+    private func dismiss() {
+        unanswered = []
+        close()
+    }
+
+    private func answer(delete: Bool) {
+        var problem: String?
+        if delete {
+            for item in unanswered {
+                problem = model.history.bin(item.originals, for: item.entry) ?? problem
+            }
+        }
+        unanswered = []
+        show(title: delete ? "Moved to the Trash" : "Kept",
+             detail: problem ?? (delete ? "The originals are in the Trash." : "Your originals are where they were."),
+             files: notice.files, canUndo: delete && entry != nil)
+    }
+
     private func makePanel() -> NSPanel {
         let view = NoticeView(notice: notice, show: { [weak self] in
             self?.model.reveal(self?.notice.files ?? [])
@@ -147,9 +182,11 @@ final class QuickRunner {
             guard let self else { return }
             if let entry = self.entry {
                 model.undo(entry)
-                show(title: "Undone", detail: "The new files are in the Trash.")
+                unanswered.removeAll { $0.entry?.id == entry.id }
+                show(title: "Undone", detail: model.errorMessage ?? "The new files are in the Trash.")
             }
-        }, cancel: { [weak self] in self?.cancel() }, close: { [weak self] in self?.close() })
+        }, cancel: { [weak self] in self?.cancel() }, close: { [weak self] in self?.dismiss() },
+        answer: { [weak self] delete in self?.answer(delete: delete) })
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 340, height: 130),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = .floating
@@ -158,7 +195,8 @@ final class QuickRunner {
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.contentView = NSHostingView(rootView: view)
+        // Drawn as active, or its buttons look switched off.
+        panel.contentView = FirstClickHost(rootView: view.environment(\.controlActiveState, .key))
         return panel
     }
 }
@@ -169,6 +207,10 @@ private struct NoticeView: View {
     let undo: () -> Void
     let cancel: () -> Void
     let close: () -> Void
+    let answer: (Bool) -> Void
+
+    static let width: CGFloat = 340
+    static func height(_ asking: Int) -> CGFloat { asking > 0 ? 184 : 130 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -188,16 +230,27 @@ private struct NoticeView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(3)
             Spacer(minLength: 0)
+            if notice.asking > 0 {
+                Text(notice.asking == 1 ? "Keep the original file?"
+                                        : "Keep the \(notice.asking) original files?")
+                    .appFont(.strong)
+                HStack {
+                    Button("Keep") { answer(false) }
+                    Button("Delete", role: .destructive) { answer(true) }
+                        .foregroundStyle(.red)
+                        .help("Moves to the Trash")
+                }
+                Divider()
+            }
             HStack {
                 if notice.working { Button("Cancel", action: cancel) }
                 if !notice.files.isEmpty { Button("Show", action: show) }
                 if notice.canUndo { Button("Undo", action: undo) }
             }
         }
-        .padding(12)
-        .frame(width: 340, height: 130, alignment: .topLeading)
-        .glassCard(14)
-        .background(GlassBackground(radius: 14))
-        .tint(.brand)
+        .padding(16)
+        .frame(width: Self.width, height: Self.height(notice.asking), alignment: .topLeading)
+        .background(GlassBackground(radius: 24))
+        .glassButtons()
     }
 }

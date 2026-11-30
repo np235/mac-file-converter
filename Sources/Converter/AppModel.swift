@@ -12,6 +12,15 @@ struct Report: Equatable {
     var isRename = false
     /// What Undo reverses.
     var entry: HistoryEntry?
+    /// A recipe turned several files into one.
+    var combined = false
+
+    /// The files to ask "keep or delete?" about.
+    var originals: [URL] {
+        if isRename { return [] }
+        return Engine.originals(replacedBy: results, batch: batch,
+                                combined: combined || goal?.operation.combinesAll == true)
+    }
 
     static func == (a: Report, b: Report) -> Bool { a.results == b.results && a.stopped == b.stopped }
 }
@@ -143,8 +152,9 @@ final class AppModel: ObservableObject {
     func run(_ recipe: Recipe, on batch: Batch) {
         start(total: recipe.steps.count, batch: batch) { progress in
             let results = await Engine.run(recipe, on: batch, progress: progress)
-            return (results, Report(results: results, batch: batch, goal: nil, options: RunOptions()),
-                    recipe.name)
+            let report = Report(results: results, batch: batch, goal: nil, options: RunOptions(),
+                                combined: Engine.combinesFiles(recipe))
+            return (results, report, recipe.name)
         }
     }
 
@@ -223,5 +233,12 @@ final class AppModel: ObservableObject {
 
     func undo(_ entry: HistoryEntry) {
         errorMessage = history.undo(entry)
+    }
+
+    /// The user chose to delete originals. They go to the Trash.
+    @discardableResult
+    func deleteOriginals(_ originals: [URL], for entry: HistoryEntry?) -> Bool {
+        errorMessage = history.bin(originals, for: entry)
+        return errorMessage == nil
     }
 }

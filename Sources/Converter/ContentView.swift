@@ -26,6 +26,8 @@ struct ContentView: View {
                 WorkingView(current: current, total: total)
             case .done(let report):
                 DoneView(report: report)
+                    // A new result asks its own question.
+                    .id(report.entry?.id)
             case .editor(let batch, let goal):
                 EditorView(batch: batch, goal: goal)
                     .id(batch.urls)
@@ -74,8 +76,8 @@ struct ErrorBanner: View {
             .accessibilityLabel("Close message")
         }
         .padding(12)
-        .background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.orange.opacity(0.45)))
+        .background(Color.orange.opacity(0.22), in: Capsule())
+        .glassCard(24)
     }
 }
 

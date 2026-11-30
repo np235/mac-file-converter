@@ -42,7 +42,7 @@ struct RenameView: View {
                             }
                         }
                         .padding(10)
-                        .glassCard(10)
+                        .glassCard(18)
                     }
                     if !finished {
                         HStack {
@@ -54,7 +54,7 @@ struct RenameView: View {
             }
 
             Button("Rename") { model.rename(suggestions, batch: batch) }
-                .buttonStyle(.borderedProminent)
+                .mainButton()
                 .keyboardShortcut(.defaultAction)
                 .disabled(!finished)
         }

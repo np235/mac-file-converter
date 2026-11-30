@@ -2,6 +2,8 @@
 
 A simple Mac file converter for personal use. Everything stays on this Mac.
 Originals are never overwritten.
+After converting, it asks whether to keep or delete the original. Delete means
+move to the Trash, and Undo brings it back.
 
 ## Install and run
 
@@ -38,7 +40,8 @@ Extra, from the window:
 1. Start dragging a file in Finder and keep the mouse button down.
 2. Tap **Shift**. The wheel shows the file types it can become.
 3. Drop the file on a type. Or let go, then use the arrows and Return.
-4. **Esc** closes it.
+4. **Open app** (always at the bottom) opens the window with your files loaded.
+5. **Esc** closes it.
 
 | You drag | Wheel shows |
 |---|---|
@@ -49,7 +52,7 @@ Extra, from the window:
 | Text and documents | PDF, DOCX, TXT, RTF, HTML, EPUB, MD |
 | Web pages | PDF, TXT |
 
-The file's own type is left out. Everything else (shrink, safe to share, crop,
+Mixed files only get **Open app**. The file's own type is left out. Everything else (shrink, safe to share, crop,
 recipes) is in the app. Change the key in Settings, Wheel.
 
 ### Finder, menu bar, folders, recipes

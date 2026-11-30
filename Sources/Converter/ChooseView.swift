@@ -28,7 +28,7 @@ struct ChooseView: View {
             }
             if batch.urls.count > 1 {
                 Button("Change the order or remove some") { showOrder = true }
-                    .buttonStyle(PillButtonStyle())
+                    .controlSize(.large)
             }
 
             ScrollView {
@@ -56,7 +56,7 @@ struct ChooseView: View {
                         Button(showMore ? "Fewer options" : "More options") {
                             showMore.toggle()
                         }
-                        .buttonStyle(PillButtonStyle())
+                        .controlSize(.large)
                     }
                     if showMore {
                         presets
@@ -70,7 +70,7 @@ struct ChooseView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(2)
+                .padding(6)
             }
         }
         .sheet(isPresented: $showOrder) {
@@ -110,7 +110,10 @@ struct ChooseView: View {
     }
 
     private func grid<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 12)], spacing: 12, content: content)
+        GlassGroup {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 12)], spacing: 12,
+                      content: content)
+        }
     }
 }
 
@@ -171,11 +174,7 @@ struct BigButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: symbol)
-                    .font(.system(size: 24))
-                    .foregroundStyle(Color.brand)
-                    .frame(width: 36)
-                    .accessibilityHidden(true)
+                IconBadge(symbol: symbol)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .appFont(.large, weight: .semibold)
@@ -195,7 +194,7 @@ struct BigButton: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, minHeight: 78, maxHeight: .infinity)
-            .glassCard(14, active: hovering)
+            .glassCard(22, active: hovering, interactive: true)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -236,7 +235,7 @@ struct OrderView: View {
                 .onMove { urls.move(fromOffsets: $0, toOffset: $1) }
             }
             .scrollContentBackground(.hidden)
-            .glassCard(10)
+            .glassCard(18)
             HStack {
                 Button("Sort by name") {
                     urls.sort { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }

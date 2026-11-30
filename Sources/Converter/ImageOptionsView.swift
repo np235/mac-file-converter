@@ -43,7 +43,7 @@ struct ImageOptionsView: View {
             Toggle("Remove location and camera details", isOn: $removeDetails)
             HStack {
                 Button("Convert") { model.run(goal, on: batch) }
-                    .buttonStyle(.borderedProminent)
+                    .mainButton()
                 if format != .pdf {
                     Button("Compare before and after") { showPreview = true }
                 }

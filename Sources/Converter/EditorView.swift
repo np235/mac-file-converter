@@ -72,7 +72,7 @@ struct EditorView: View {
                 Spacer()
                 if busy { ProgressView().controlSize(.small) }
                 Button(cropping ? "Save cropped copy" : "Save safe copy", action: save)
-                    .buttonStyle(.borderedProminent)
+                    .mainButton()
                     .disabled(areas.isEmpty || busy)
             }
         }

@@ -62,7 +62,7 @@ struct AskView: View {
                     .onSubmit(go)
             }
             Button("Carry on", action: go)
-                .buttonStyle(.borderedProminent)
+                .mainButton()
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
                 .disabled(!ready)
