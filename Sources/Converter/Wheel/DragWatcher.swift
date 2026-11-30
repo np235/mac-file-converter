@@ -15,7 +15,12 @@ final class DragWatcher {
     private var restingCount = 0
     private var wasDown = false
     private var previous: CGEventFlags = []
-    private let pasteboard = NSPasteboard(name: .drag)
+    private let pasteboard: NSPasteboard
+
+    init(pasteboard: NSPasteboard = NSPasteboard(name: .drag)) {
+        self.pasteboard = pasteboard
+        restingCount = pasteboard.changeCount
+    }
 
     var isRunning: Bool { timer != nil }
 
@@ -40,11 +45,19 @@ final class DragWatcher {
     }
 
     private func tick() {
-        let mouseDown = NSEvent.pressedMouseButtons & 1 != 0
-        let flags = CGEventSource.flagsState(.combinedSessionState)
+        handle(mouseDown: NSEvent.pressedMouseButtons & 1 != 0,
+               flags: CGEventSource.flagsState(.combinedSessionState),
+               // Asking about ordinary keys needs permission, so Escape is only
+               // checked if that has already been given.
+               escape: CGPreflightListenEventAccess()
+                   && CGEventSource.keyState(.combinedSessionState, key: 53))
+    }
+
+    /// One look at the mouse and keyboard.
+    func handle(mouseDown: Bool, flags: CGEventFlags, escape: Bool) {
         defer { previous = flags }
 
-        if CGEventSource.keyState(.combinedSessionState, key: 53) { onEscape() }
+        if escape { onEscape() }
 
         guard mouseDown else {
             // Notes the count once, as the button comes up.
@@ -56,6 +69,7 @@ final class DragWatcher {
         // The drag clipboard changes when something starts being dragged.
         guard pasteboard.changeCount != restingCount else { return }
         for (ring, key) in keys() {
+            // Only the moment a key goes down counts, so a key held from before is ignored.
             guard let flag = key.flag, flags.contains(flag), !previous.contains(flag) else { continue }
             let urls = Self.urls(on: pasteboard)
             if !urls.isEmpty { onKey(ring, urls) }
