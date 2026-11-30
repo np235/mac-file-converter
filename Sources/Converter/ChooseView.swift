@@ -33,10 +33,6 @@ struct ChooseView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    ForEach(MainAction.allCases, id: \.self) { action in
-                        section(action.rawValue, goals.filter { $0.isMain && $0.action == action })
-                    }
-
                     if !recipes.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             SectionTitle("My recipes")
@@ -50,6 +46,10 @@ struct ChooseView: View {
                                 }
                             }
                         }
+                    }
+
+                    ForEach(MainAction.allCases, id: \.self) { action in
+                        section(action.rawValue, goals.filter { $0.isMain && $0.action == action })
                     }
 
                     if batch.kind != .webPage {

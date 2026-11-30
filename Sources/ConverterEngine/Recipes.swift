@@ -19,10 +19,14 @@ extension Engine {
 
     /// Buttons that can be a recipe step: anything that doesn't stop to ask a question.
     public static func recipeSteps(for kind: FileKind) -> [Goal] {
-        let ext: [FileKind: String] = [.image: "webp", .pdf: "pdf", .video: "mkv", .audio: "aac",
-                                       .text: "txt", .document: "odt", .webPage: "html"]
+        let ext: [FileKind: (String, String)] = [
+            .image: ("webp", "webp"), .pdf: ("pdf", "pdf"), .video: ("mkv", "mkv"),
+            .audio: ("aac", "aac"), .text: ("txt", "md"), .document: ("odt", "odt"),
+            .webPage: ("html", "html"),
+        ]
         // Two stand-in files, so that "combine" buttons are listed too.
-        let samples = ["a", "b"].map { URL(fileURLWithPath: "/tmp/\($0).\(ext[kind]!)") }
+        let (first, second) = ext[kind]!
+        let samples = [URL(fileURLWithPath: "/tmp/a.\(first)"), URL(fileURLWithPath: "/tmp/b.\(second)")]
         var seen = Set<String>()
         return (goals(for: Batch(kind: kind, urls: samples))
             + goals(for: Batch(kind: kind, urls: [samples[0]])))

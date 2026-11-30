@@ -14,6 +14,7 @@ final class WheelController {
     private let view = WheelView(frame: NSRect(x: 0, y: 0, width: WheelView.side, height: WheelView.side))
     private var panel: NSPanel?
     private var ring: WheelRing?
+    private var urls: [URL] = []
 
     init(model: AppModel, runner: QuickRunner) {
         self.model = model
@@ -24,8 +25,9 @@ final class WheelController {
     var isOpen: Bool { panel?.isVisible == true }
 
     func show(_ ring: WheelRing, for urls: [URL], at point: CGPoint = NSEvent.mouseLocation) {
-        // Tapping the same key again leaves the wheel where it is.
-        if isOpen && ring == self.ring { return }
+        // Tapping the same key again leaves the wheel as it is.
+        if isOpen && ring == self.ring && urls == self.urls { return }
+        self.urls = urls
         let (slices, heading) = content(ring, urls: urls)
         let panel = self.panel ?? makePanel()
         self.panel = panel
@@ -83,7 +85,9 @@ final class WheelController {
         }
 
         if ring == .files { return (fileSlices(more), heading) }
-        guard let batch else { return ([more], batches == nil ? "Can't convert these" : "Mixed files") }
+        guard let batch else {
+            return (fileSlices(more), batches == nil ? "Can't convert these" : "Mixed files")
+        }
 
         let all = Engine.goals(for: batch)
         var goals: [Goal]
@@ -100,7 +104,8 @@ final class WheelController {
         if ring == .goals {
             slices += model.settings.recipes.filter { $0.kind == batch.kind }.prefix(2).map { recipe in
                 WheelSlice(title: recipe.name, symbol: "wand.and.stars") { [weak self] urls in
-                    self?.runner.run(recipe, on: Batch(kind: batch.kind, urls: Self.files(urls, batch)))
+                    guard let current = self?.matching(urls, batch) else { return }
+                    self?.runner.run(recipe, on: current)
                 }
             }
         }
@@ -112,17 +117,23 @@ final class WheelController {
         return (slices + [more], heading)
     }
 
-    private static func files(_ urls: [URL], _ batch: Batch) -> [URL] {
-        // A dropped folder has already been opened up in the batch.
-        (try? Engine.batches(for: urls).first { $0.kind == batch.kind }?.urls) ?? batch.urls
+    /// The dropped files of the kind this choice was made for. Dropping a
+    /// different kind onto a wheel that is already open does nothing but explain.
+    private func matching(_ urls: [URL], _ batch: Batch) -> Batch? {
+        // Dropped folders are opened up here.
+        if let found = try? Engine.batches(for: urls).first(where: { $0.kind == batch.kind }) {
+            return found
+        }
+        runner.say("That choice is for something else",
+                   "Tap the wheel key again while dragging to see choices for this file.")
+        return nil
     }
 
     private func slice(_ goal: Goal, _ batch: Batch) -> WheelSlice {
         WheelSlice(title: goal.title, symbol: goal.symbol, estimate: {
             await Engine.estimatedSize(goal, on: batch).map { "About \(formatBytes($0))" }
         }) { [weak self] urls in
-            guard let self else { return }
-            let current = Batch(kind: batch.kind, urls: Self.files(urls, batch))
+            guard let self, let current = matching(urls, batch) else { return }
             if goal.interaction == .none {
                 runner.run(goal, on: current)
             } else {

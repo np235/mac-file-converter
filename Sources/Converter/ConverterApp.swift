@@ -99,8 +99,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task {
             for (rule, results) in await folderWatcher.check(rules, recipes: recipes) {
                 let saved = results.flatMap(\.savedFiles)
-                model.history.record("Watched folder", results: results)
-                runner.report(title: rule.folder.lastPathComponent, results: results, saved: saved)
+                let entry = model.history.record("Watched folder", results: results)
+                runner.report(title: rule.folder.lastPathComponent, results: results, saved: saved,
+                              entry: entry)
             }
         }
     }

@@ -10,7 +10,7 @@ public enum Engine {
     private static let extensions: [FileKind: [String]] = [
         .image: ["jpg", "jpeg", "png", "heic", "heif", "tif", "tiff", "gif", "webp", "bmp"],
         .pdf: ["pdf"],
-        .video: ["mov", "mp4", "m4v", "mkv", "avi", "webm", "wmv", "flv", "mpg", "mpeg", "3gp", "ts", "mts"],
+        .video: ["mov", "mp4", "m4v", "mkv", "avi", "webm", "wmv", "flv", "mpg", "mpeg", "3gp", "mts", "m2ts"],
         .audio: ["m4a", "wav", "mp3", "aac", "aif", "aiff", "flac", "caf", "ogg", "opus", "wma"],
         .text: ["txt", "rtf", "md", "markdown"],
         .document: ["docx", "doc", "odt", "epub"],
@@ -186,7 +186,7 @@ public enum Engine {
                                 work: URL) async throws -> Product {
         let input = inputs[0]
         let fileName = input.lastPathComponent
-        let baseName = input.deletingPathExtension().lastPathComponent
+        let baseName = OutputFile.shortened(input.deletingPathExtension().lastPathComponent)
         let ext = input.pathExtension.lowercased()
         func out(_ ext: String) -> URL { work.appendingPathComponent("output.\(ext)") }
         func pdf() throws -> PDFDocument { try PDFTools.open(input, password: options.password) }
@@ -394,6 +394,7 @@ public enum Engine {
             }
             if goal.action == .convert, ext == settings.container.rawValue, goal.nameSuffix == nil,
                settings.maxShortSide == nil, settings.targetBytes == nil, !settings.hevc {
+                try await requirePlayable(input)
                 throw Nothing(reason: "Already an \(ext.uppercased()), so there was nothing to change.")
             }
             let output = out(settings.container.rawValue)
@@ -408,6 +409,7 @@ public enum Engine {
 
         case .audio(let format, let small):
             if !small, kind == .audio, ext == format.rawValue {
+                try await requirePlayable(input)
                 throw Nothing(reason: "Already an \(ext.uppercased()), so there was nothing to change.")
             }
             let output = out(format.rawValue)
@@ -418,6 +420,13 @@ public enum Engine {
             let output = out(kind == .video ? "mp4" : "m4a")
             try await MediaTools.join(inputs, video: kind == .video, to: output, work: work)
             return Product(item: output)
+        }
+    }
+
+    /// So a damaged file isn't reported as "nothing to change".
+    private static func requirePlayable(_ url: URL) async throws {
+        guard let tracks = try? await AVURLAsset(url: url).load(.tracks), !tracks.isEmpty else {
+            throw ConversionError.unreadable(url.lastPathComponent)
         }
     }
 

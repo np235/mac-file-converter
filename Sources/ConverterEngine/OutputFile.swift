@@ -31,8 +31,10 @@ public enum OutputFile {
     /// Moves a file or folder to "Name.ext", then "Name 2.ext", "Name 3.ext" and so on.
     static func move(_ item: URL, into folder: URL, name: String) throws -> URL {
         let ext = item.pathExtension
+        // Leaves room for the number and extension.
+        let fitted = shortened(name, to: 245 - ext.utf8.count)
         for number in 1...9999 {
-            let candidate = number == 1 ? name : "\(name) \(number)"
+            let candidate = number == 1 ? fitted : "\(fitted) \(number)"
             var target = folder.appendingPathComponent(candidate)
             if !ext.isEmpty { target.appendPathExtension(ext) }
             if FileManager.default.fileExists(atPath: target.path) { continue }
@@ -49,6 +51,21 @@ public enum OutputFile {
             }
         }
         throw ConversionError.cannotWrite
+    }
+
+    /// Mac file names stop at 255 bytes. Cuts the middle, keeping an ending such as " (email)".
+    static func shortened(_ name: String, to limit: Int = 200) -> String {
+        guard name.decomposedStringWithCanonicalMapping.utf8.count > limit else { return name }
+        var ending = ""
+        if name.hasSuffix(")"), let open = name.range(of: " (", options: .backwards),
+           name.distance(from: open.lowerBound, to: name.endIndex) <= 40 {
+            ending = String(name[open.lowerBound...])
+        }
+        var start = String(name.dropLast(ending.count))
+        while !start.isEmpty && (start + ending).decomposedStringWithCanonicalMapping.utf8.count > limit {
+            start.removeLast()
+        }
+        return start + ending
     }
 
     /// Makes text usable as a file name.

@@ -76,6 +76,15 @@ private struct WheelSettings: View {
                 .frame(maxWidth: 380)
                 .disabled(!settings.wheelEnabled)
             }
+            Divider()
+            Note("The wheel shouldn't need any permission. If it never appears, allow Converter under Input Monitoring, then quit and reopen it.")
+            Button("Open Input Monitoring settings") {
+                // Adds Converter to the list, ready to be switched on.
+                _ = CGRequestListenEventAccess()
+                if let pane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
+                    NSWorkspace.shared.open(pane)
+                }
+            }
             Spacer()
         }
         .frame(maxWidth: .infinity, alignment: .leading)

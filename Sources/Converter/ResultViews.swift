@@ -101,7 +101,12 @@ struct DoneView: View {
             ScrollView {
                 VStack(spacing: 8) {
                     if !undone {
-                        ForEach(results) { ResultRow(result: $0) }
+                        // Locked files are explained above.
+                        ForEach(results.filter {
+                            if case .needsPassword = $0.outcome { return false } else { return true }
+                        }) {
+                            ResultRow(result: $0, combined: report.goal?.operation.combinesAll == true)
+                        }
                     }
                 }
             }
@@ -111,14 +116,13 @@ struct DoneView: View {
                     Button("Show in folder") { model.reveal(saved) }
                         .buttonStyle(.borderedProminent)
                         .keyboardShortcut(.defaultAction)
-                    Button("Undo") {
-                        // The newest history entry is the one just made.
-                        if let entry = model.history.entries.first {
+                    if let entry = report.entry {
+                        Button("Undo") {
                             model.undo(entry)
                             undone = true
                         }
+                        .help(report.isRename ? "Put the old names back" : "Move the new files to the Trash")
                     }
-                    .help(report.isRename ? "Put the old names back" : "Move the new files to the Trash")
                 }
                 Button("Convert another", action: model.startOver)
                     .keyboardShortcut(.cancelAction)
@@ -135,6 +139,8 @@ struct DoneView: View {
 
 struct ResultRow: View {
     let result: FileResult
+    /// Several files became this one, so a before size would mislead.
+    var combined = false
 
     var body: some View {
         HStack {
@@ -173,7 +179,8 @@ struct ResultRow: View {
             let new = formatBytes(OutputFile.size(of: url))
             let folder = url.deletingLastPathComponent().lastPathComponent
             var text = "\(new), saved in \(folder)"
-            if result.input.isFileURL && FileManager.default.fileExists(atPath: result.input.path) {
+            if !combined && result.input.isFileURL
+                && FileManager.default.fileExists(atPath: result.input.path) {
                 text = "\(formatBytes(OutputFile.size(of: result.input))) → \(text)"
             }
             if let note { text += "\n\(note)" }

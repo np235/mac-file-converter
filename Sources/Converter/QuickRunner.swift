@@ -22,6 +22,7 @@ final class QuickRunner {
     private var job: Task<Void, Never>?
     private var hiding: Task<Void, Never>?
     private var queue: [@MainActor () async -> Void] = []
+    private var entry: HistoryEntry?
 
     init(model: AppModel) {
         self.model = model
@@ -54,7 +55,8 @@ final class QuickRunner {
             while !queue.isEmpty && !Task.isCancelled {
                 await queue.removeFirst()()
             }
-            job = nil
+            // A cancelled loop mustn't forget a newer one.
+            if !Task.isCancelled { job = nil }
         }
     }
 
@@ -67,7 +69,9 @@ final class QuickRunner {
 
     private func finish(_ title: String, _ results: [FileResult], _ report: Report) {
         guard !Task.isCancelled, !results.isEmpty else { return }
-        model.history.record(title, results: results)
+        let entry = model.history.record(title, results: results)
+        var report = report
+        report.entry = entry
         let saved = results.flatMap(\.savedFiles)
         let locked = results.contains { if case .needsPassword = $0.outcome { return true } else { return false } }
         if locked && !model.isBusy {
@@ -77,11 +81,12 @@ final class QuickRunner {
             model.screen = .done(report)
             return
         }
-        self.report(title: title, results: results, saved: saved)
+        self.report(title: title, results: results, saved: saved, entry: entry)
     }
 
     /// Shows how a job went.
-    func report(title: String, results: [FileResult], saved: [URL]) {
+    func report(title: String, results: [FileResult], saved: [URL], entry: HistoryEntry?) {
+        self.entry = entry
         var detail: String
         if saved.count == 1 {
             detail = saved[0].lastPathComponent
@@ -99,7 +104,7 @@ final class QuickRunner {
             }
         }
         show(title: saved.isEmpty ? title : "Done: \(title)", detail: detail, files: saved,
-             canUndo: !saved.isEmpty)
+             canUndo: entry != nil)
     }
 
     func say(_ title: String, _ detail: String) {
@@ -140,7 +145,7 @@ final class QuickRunner {
             self?.close()
         }, undo: { [weak self] in
             guard let self else { return }
-            if let entry = model.history.entries.first(where: { $0.made == self.notice.files }) {
+            if let entry = self.entry {
                 model.undo(entry)
                 show(title: "Undone", detail: "The new files are in the Trash.")
             }

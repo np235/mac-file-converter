@@ -10,6 +10,8 @@ struct Report: Equatable {
     let options: RunOptions
     var stopped = false
     var isRename = false
+    /// What Undo reverses.
+    var entry: HistoryEntry?
 
     static func == (a: Report, b: Report) -> Bool { a.results == b.results && a.stopped == b.stopped }
 }
@@ -156,7 +158,7 @@ final class AppModel: ObservableObject {
             var (results, report, title) = await work { index in
                 self.screen = .working(current: index, total: total)
             }
-            history.record(title, results: results)
+            report.entry = history.record(title, results: results)
             report.stopped = Task.isCancelled
             // Stopped before anything finished: go back to the buttons.
             screen = results.isEmpty ? .choose(batch) : .done(report)
@@ -184,14 +186,15 @@ final class AppModel: ObservableObject {
 
     func rename(_ suggestions: [NameSuggestion], batch: Batch) {
         let results = Renamer.apply(suggestions)
-        history.record("Rename", results: results, isRename: true)
+        let entry = history.record("Rename", results: results, isRename: true)
         screen = .done(Report(results: results, batch: batch, goal: nil, options: RunOptions(),
-                              isRename: true))
+                              isRename: true, entry: entry))
     }
 
     func finishEditing(_ result: FileResult, batch: Batch, goal: Goal) {
-        history.record(goal.title, results: [result])
-        screen = .done(Report(results: [result], batch: batch, goal: nil, options: RunOptions()))
+        let entry = history.record(goal.title, results: [result])
+        screen = .done(Report(results: [result], batch: batch, goal: nil, options: RunOptions(),
+                              entry: entry))
     }
 
     // MARK: - Moving around

@@ -13,6 +13,7 @@ final class DragWatcher {
     private var timer: Timer?
     private var activity: NSObjectProtocol?
     private var restingCount = 0
+    private var wasDown = false
     private var previous: CGEventFlags = []
     private let pasteboard = NSPasteboard(name: .drag)
 
@@ -46,9 +47,12 @@ final class DragWatcher {
         if CGEventSource.keyState(.combinedSessionState, key: 53) { onEscape() }
 
         guard mouseDown else {
-            restingCount = pasteboard.changeCount
+            // Notes the count once, as the button comes up.
+            if wasDown { restingCount = pasteboard.changeCount }
+            wasDown = false
             return
         }
+        wasDown = true
         // The drag clipboard changes when something starts being dragged.
         guard pasteboard.changeCount != restingCount else { return }
         for (ring, key) in keys() {

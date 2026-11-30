@@ -28,9 +28,11 @@ public final class History: ObservableObject {
         }
     }
 
-    public func record(_ title: String, results: [FileResult], isRename: Bool = false) {
+    /// - Returns: the new entry, or nil if no file was made.
+    @discardableResult
+    public func record(_ title: String, results: [FileResult], isRename: Bool = false) -> HistoryEntry? {
         let saved = results.filter { !$0.savedFiles.isEmpty }
-        guard !saved.isEmpty else { return }
+        guard !saved.isEmpty else { return nil }
         let entry = HistoryEntry(
             id: UUID(), date: Date(), title: title,
             made: isRename ? [] : saved.flatMap(\.savedFiles),
@@ -38,6 +40,7 @@ public final class History: ObservableObject {
         entries.insert(entry, at: 0)
         entries = Array(entries.prefix(limit))
         persist()
+        return entry
     }
 
     /// Moves new files to the Trash and puts old names back. Nothing is deleted for good.
