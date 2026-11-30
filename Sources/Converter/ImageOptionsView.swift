@@ -24,7 +24,7 @@ struct ImageOptionsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle("Choose it yourself")
+            SectionTitle("Your own size and quality")
             Picker("Format", selection: $format) {
                 ForEach(OutputFormat.available) { Text($0.displayName).tag($0) }
             }

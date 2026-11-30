@@ -25,6 +25,29 @@ func extraChecks(_ folder: URL) async throws {
     check(Engine.recipeSteps(for: .image).contains { $0.id == "one-pdf" }
           && Engine.recipeSteps(for: .pdf).allSatisfy { $0.interaction == .none }, "recipe step list")
 
+    // Each job is listed once, and nothing is offered under two names.
+    for kind in FileKind.allCases {
+        for count in [1, 2] {
+            let urls = (0..<count).map { folder.appendingPathComponent("s\($0).\(kind == .pdf ? "pdf" : "x")") }
+            let sample = Batch(kind: kind, urls: urls)
+            let groups = Engine.toolGroups(for: sample)
+            let shown = Engine.formatChoices(for: sample) + groups.flatMap(\.tools)
+            check(Set(shown.map(\.title)).count == shown.count
+                  && Set(groups.map(\.title)).count == groups.count,
+                  "\(kind) x\(count): no repeated names (\(groups.map(\.title).joined(separator: ", ")))")
+            let repeats = shown.enumerated().filter { index, goal in
+                shown[..<index].contains {
+                    $0.operation == goal.operation && $0.interaction == goal.interaction
+                }
+            }.map { $0.element.title }
+            check(repeats.isEmpty, "\(kind) x\(count): no two buttons do the same thing \(repeats)")
+        }
+    }
+    check(Engine.stepTitle("email", kind: .image) == "Make it smaller: Email size"
+          && Engine.stepTitle("social", kind: .image) == "For social media",
+          "step names, including ones saved earlier")
+    check(Engine.recipeSteps(for: .image).contains { $0.id == "to-png" }, "converting is a recipe step")
+
     // History undo.
     let store = folder.appendingPathComponent("history.json")
     let history = History(file: store)
@@ -74,6 +97,17 @@ func extraChecks(_ folder: URL) async throws {
           "joining offers every original")
     check(Engine.combinesFiles(Recipe(name: "j", kind: .image, steps: ["one-pdf"]))
           && !Engine.combinesFiles(chain), "recipes that join are recognised")
+
+    // A watched folder can use the newer "convert to" steps.
+    let drop = folder.appendingPathComponent("drop")
+    try FileManager.default.createDirectory(at: drop, withIntermediateDirectories: true)
+    let toPNG = WatchRule(folder: drop, kind: .image, action: "to-heic")
+    let second_watcher = FolderWatcher()
+    _ = await second_watcher.check([toPNG], recipes: [])
+    makeImage(drop.appendingPathComponent("in.png"), type: .png, width: 100, height: 100)
+    _ = await second_watcher.check([toPNG], recipes: [])
+    let heic = await second_watcher.check([toPNG], recipes: [])
+    check(heic.first?.1.first?.savedFiles.first?.lastPathComponent == "in.heic", "watcher runs a convert step")
 
     // Watched folder.
     let inbox = folder.appendingPathComponent("inbox")

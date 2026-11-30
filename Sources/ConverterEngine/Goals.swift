@@ -30,20 +30,6 @@ extension Engine {
         goals(for: batch).first { $0.id == id }
     }
 
-    /// Named shortcuts to a goal, such as "Email". Only those that apply.
-    public static func presets(for batch: Batch) -> [(name: String, goal: Goal)] {
-        let table: [FileKind: [(String, String)]] = [
-            .image: [("Email", "email"), ("Print", "print"), ("Social media", "social"), ("Archive", "archive")],
-            .pdf: [("Email", "pdf-email"), ("Print", "pdf-print"), ("Archive", "pdf-safe")],
-            .video: [("Email", "video-email"), ("Social media", "video-social"), ("Archive", "video-archive")],
-            .audio: [("Email", "audio-small"), ("Archive", "audio-wav")],
-        ]
-        let all = goals(for: batch)
-        return (table[batch.kind] ?? []).compactMap { name, id in
-            all.first { $0.id == id }.map { (name, $0) }
-        }
-    }
-
     static func isAlready(_ url: URL, _ format: OutputFormat) -> Bool {
         UTType(filenameExtension: url.pathExtension.lowercased())?.conforms(to: format.type) ?? false
     }

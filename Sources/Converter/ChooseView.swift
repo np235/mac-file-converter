@@ -1,15 +1,15 @@
 import ConverterEngine
 import SwiftUI
 
-/// Shown after a drop: what was dropped, and big plain-language buttons.
+/// Shown after a drop: what was dropped, the types it can become, and the other jobs.
 struct ChooseView: View {
     @EnvironmentObject private var model: AppModel
     let batch: Batch
 
-    @State private var showMore = false
+    /// The job whose choices are showing.
+    @State private var open: String?
+    @State private var showCustom = false
     @State private var showOrder = false
-
-    private var goals: [Goal] { Engine.goals(for: batch) }
 
     private var heading: String {
         if batch.urls.count > 1 { return batch.kind.title(count: batch.urls.count).capitalizedFirst }
@@ -32,40 +32,21 @@ struct ChooseView: View {
             }
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        SectionTitle("Convert to")
+                        ChoiceGrid(goals: Engine.formatChoices(for: batch), batch: batch, large: true)
+                    }
+                    tools
                     if !recipes.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 10) {
                             SectionTitle("My recipes")
-                            grid {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) {
                                 ForEach(recipes) { recipe in
-                                    BigButton(title: recipe.name,
-                                              detail: "\(recipe.steps.count) steps in one go",
-                                              symbol: "wand.and.stars", estimate: nil) {
-                                        model.run(recipe, on: batch)
-                                    }
+                                    Chip(title: recipe.name, large: true) { model.run(recipe, on: batch) }
+                                        .help("\(recipe.steps.count) steps in one go")
                                 }
                             }
-                        }
-                    }
-
-                    ForEach(MainAction.allCases, id: \.self) { action in
-                        section(action.rawValue, goals.filter { $0.isMain && $0.action == action })
-                    }
-
-                    if batch.kind != .webPage {
-                        Button(showMore ? "Fewer options" : "More options") {
-                            showMore.toggle()
-                        }
-                        .controlSize(.large)
-                    }
-                    if showMore {
-                        presets
-                        ForEach(MainAction.allCases, id: \.self) { action in
-                            section(action == .tidy ? "More tidying up" : "More: \(action.rawValue.lowercased())",
-                                    goals.filter { !$0.isMain && $0.action == action })
-                        }
-                        if batch.kind == .image {
-                            ImageOptionsView(batch: batch)
                         }
                     }
                 }
@@ -78,41 +59,54 @@ struct ChooseView: View {
         }
     }
 
+    /// One pane with a row for each job.
     @ViewBuilder
-    private var presets: some View {
-        let list = Engine.presets(for: batch)
-        if !list.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                SectionTitle("Ready for")
-                HStack {
-                    ForEach(list, id: \.name) { preset in
-                        Button(preset.name) { model.select(preset.goal, on: batch) }
-                            .controlSize(.large)
-                            .help(preset.goal.detail)
+    private var tools: some View {
+        let groups = Engine.toolGroups(for: batch)
+        if !groups.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionTitle("Tools")
+                VStack(spacing: 0) {
+                    ForEach(groups) { group in
+                        if group.id != groups.first?.id {
+                            Divider().padding(.leading, 62)
+                        }
+                        ToolRow(group: group, isOpen: open == group.id) { press(group) }
+                        if open == group.id {
+                            choices(group)
+                                .padding(.leading, 62)
+                                .padding(.trailing, 14)
+                                .padding(.bottom, 14)
+                                .transition(.opacity)
+                        }
                     }
                 }
+                .glassCard(22)
             }
         }
     }
 
-    @ViewBuilder
-    private func section(_ title: String, _ matching: [Goal]) -> some View {
-        if !matching.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                SectionTitle(title)
-                grid {
-                    ForEach(matching) { goal in
-                        GoalButton(goal: goal, batch: batch)
-                    }
+    private func choices(_ group: ToolGroup) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ChoiceGrid(goals: group.tools, batch: batch) {
+                if group.hasCustom {
+                    Chip(title: "Custom…", chosen: showCustom) { showCustom.toggle() }
                 }
+            }
+            if group.hasCustom && showCustom {
+                ImageOptionsView(batch: batch)
             }
         }
     }
 
-    private func grid<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        GlassGroup {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 12)], spacing: 12,
-                      content: content)
+    private func press(_ group: ToolGroup) {
+        if group.runsStraightAway {
+            model.select(group.tools[0], on: batch)
+        } else {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
+                open = open == group.id ? nil : group.id
+                showCustom = false
+            }
         }
     }
 }
@@ -129,76 +123,149 @@ struct SectionTitle: View {
     }
 }
 
-/// A button for one goal. Hovering predicts the new size.
-struct GoalButton: View {
-    @EnvironmentObject private var model: AppModel
-    let goal: Goal
-    let batch: Batch
-
-    @State private var estimate: String?
-    @State private var guessing: Task<Void, Never>?
-
-    var body: some View {
-        BigButton(title: goal.title, detail: goal.detail, symbol: goal.symbol, estimate: estimate) {
-            guessing?.cancel()
-            model.select(goal, on: batch)
-        }
-        .onHover { inside in
-            guard inside else {
-                guessing?.cancel()
-                return
-            }
-            guard estimate == nil else { return }
-            guessing = Task {
-                // Waits for the pointer to settle before doing any work.
-                try? await Task.sleep(nanoseconds: 350_000_000)
-                guard !Task.isCancelled,
-                      let bytes = await Engine.estimatedSize(goal, on: batch),
-                      !Task.isCancelled else { return }
-                estimate = "About \(formatBytes(bytes))"
-            }
-        }
-        .onDisappear { guessing?.cancel() }
-    }
-}
-
-struct BigButton: View {
-    let title: String
-    let detail: String
-    let symbol: String
-    let estimate: String?
+/// A job: icon, name, and either an arrow (does it) or a chevron (shows choices).
+private struct ToolRow: View {
+    let group: ToolGroup
+    let isOpen: Bool
     let action: () -> Void
 
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 12) {
-                IconBadge(symbol: symbol)
+            HStack(spacing: 14) {
+                IconBadge(symbol: group.symbol, size: 34)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .appFont(.large, weight: .semibold)
-                    if !detail.isEmpty {
-                        Text(detail)
-                            .appFont(.small)
-                            .foregroundStyle(.secondary)
-                    }
-                    if let estimate {
-                        Text(estimate)
-                            .appFont(.small, weight: .semibold)
-                            .foregroundStyle(Color.brand)
-                    }
+                    Text(group.title).appFont(.large, weight: .semibold)
+                    Text(group.detail)
+                        .appFont(.small)
+                        .foregroundStyle(.secondary)
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .foregroundStyle(hovering || isOpen ? Color.brand : Color.secondary)
+                    .rotationEffect(.degrees(isOpen ? 90 : 0))
+                    .opacity(group.runsStraightAway && !hovering ? 0.5 : 1)
+                    .accessibilityHidden(true)
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, minHeight: 78, maxHeight: .infinity)
-            .glassCard(22, active: hovering, interactive: true)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color.brand.opacity(hovering ? 0.16 : 0))
+                    .padding(4)
+            )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .animation(.easeOut(duration: 0.15), value: hovering)
         .onHover { hovering = $0 }
+        .accessibilityValue(group.runsStraightAway ? "" : isOpen ? "Open" : "Closed")
+    }
+}
+
+/// A set of choices, with the predicted size of the one under the pointer.
+private struct ChoiceGrid<Extra: View>: View {
+    @EnvironmentObject private var model: AppModel
+    let goals: [Goal]
+    let batch: Batch
+    var large = false
+    @ViewBuilder var extra: () -> Extra
+
+    @State private var hovered: String?
+    @State private var estimate: String?
+    @State private var guessing: Task<Void, Never>?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            GlassGroup {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: large ? 82 : 118), spacing: 8)],
+                          spacing: 8) {
+                    ForEach(goals) { goal in
+                        Chip(title: goal.title, large: large) {
+                            guessing?.cancel()
+                            model.select(goal, on: batch)
+                        }
+                        .help(goal.detail)
+                        .onHover { hover(goal, $0) }
+                    }
+                    extra()
+                }
+            }
+            // Always there, so nothing jumps when it fills in.
+            Text(estimate ?? " ")
+                .appFont(.small, weight: .semibold)
+                .foregroundStyle(Color.brand)
+                .frame(height: 16)
+        }
+        .onDisappear { guessing?.cancel() }
+    }
+
+    private func hover(_ goal: Goal, _ inside: Bool) {
+        if !inside {
+            guard hovered == goal.id else { return }
+            hovered = nil
+            estimate = nil
+            guessing?.cancel()
+            return
+        }
+        hovered = goal.id
+        estimate = nil
+        guessing?.cancel()
+        guessing = Task {
+            // Waits for the pointer to settle before doing any work.
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            guard !Task.isCancelled,
+                  let bytes = await Engine.estimatedSize(goal, on: batch),
+                  !Task.isCancelled else { return }
+            estimate = "\(goal.title): about \(formatBytes(bytes))"
+        }
+    }
+}
+
+extension ChoiceGrid where Extra == EmptyView {
+    init(goals: [Goal], batch: Batch, large: Bool = false) {
+        self.init(goals: goals, batch: batch, large: large) { EmptyView() }
+    }
+}
+
+/// A small capsule button. Large ones are glass; small ones sit on a glass pane already.
+private struct Chip: View {
+    let title: String
+    var large = false
+    var chosen = false
+    let action: () -> Void
+
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            label
+        }
+        .buttonStyle(.plain)
+        .scaleEffect(hovering ? 1.04 : 1)
+        .animation(.spring(response: 0.28, dampingFraction: 0.65), value: hovering)
+        .onHover { hovering = $0 }
+    }
+
+    @ViewBuilder
+    private var label: some View {
+        let lit = hovering || chosen
+        let text = Text(title)
+            .appFont(large ? .large : .body, weight: .semibold)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, minHeight: large ? 46 : 32)
+        if large {
+            text.glassCard(23, active: lit, interactive: true)
+                .contentShape(Capsule())
+        } else {
+            text.foregroundStyle(lit ? Color.white : Color.primary)
+                .background(Capsule().fill(lit ? Color.brand : Color.primary.opacity(0.09)))
+                .contentShape(Capsule())
+        }
     }
 }
 

@@ -82,7 +82,8 @@ public final class FolderWatcher {
                     outputFolder: rule.folder.appendingPathComponent(Self.outputName))
                 if let recipe = recipes.first(where: { $0.id.uuidString == rule.action }) {
                     done.append((rule, await Engine.run(recipe, on: batch, options: options)))
-                } else if let goal = Engine.goal(id: rule.action, for: batch) {
+                } else if let goal = Engine.goal(id: rule.action, for: batch)
+                            ?? Engine.recipeSteps(for: rule.kind).first(where: { $0.id == rule.action }) {
                     done.append((rule, await Engine.run(goal, on: batch, options: options)))
                 }
             }

@@ -58,6 +58,24 @@ final class WheelView: NSView {
     private var guessing: Task<Void, Never>?
     var close: () -> Void = {}
 
+    // The moving parts. Angles are clockwise from the top.
+    /// The two edges of the blue highlight. The front one is quicker than the
+    /// back one, so it stretches like liquid as it moves.
+    private var low = Spring(stiffness: 260, bounce: 0.85)
+    private var high = Spring(stiffness: 260, bounce: 0.85)
+    private var strength = Spring(stiffness: 320)
+    /// The highlight swells toward the pointer.
+    private var swell = Spring(stiffness: 240, bounce: 0.65)
+    /// A soft light that trails the pointer.
+    private var glowX = Spring(stiffness: 300)
+    private var glowY = Spring(stiffness: 300)
+    private var glow = Spring(stiffness: 200)
+    /// Fades in the words in the middle.
+    private var words = Spring(stiffness: 260)
+    private var pointer: CGPoint?
+    private var timer: Timer?
+    private var lastFrame = Date()
+
     override init(frame: NSRect) {
         super.init(frame: frame)
         registerForDraggedTypes([.fileURL, .URL])
@@ -75,6 +93,11 @@ final class WheelView: NSView {
         self.urls = urls
         selected = nil
         estimates = [:]
+        pointer = nil
+        strength.snap(to: 0)
+        glow.snap(to: 0)
+        swell.snap(to: 0)
+        words.snap(to: 1)
         needsDisplay = true
     }
 
@@ -100,7 +123,9 @@ final class WheelView: NSView {
     private func select(_ index: Int?) {
         guard index != selected else { return }
         selected = index
-        needsDisplay = true
+        words.snap(to: 0)
+        words.target = 1
+        aim()
         guessing?.cancel()
         guard let index else { return }
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
@@ -113,6 +138,106 @@ final class WheelView: NSView {
             self?.estimates[index] = text
             self?.needsDisplay = true
         }
+    }
+
+    // MARK: - Moving
+
+    /// The shortest way round from one angle to another.
+    private func turn(from: CGFloat, to: CGFloat) -> CGFloat {
+        (to - from).remainder(dividingBy: 2 * .pi)
+    }
+
+    /// Points the springs at the chosen slice, leaning a little toward the pointer.
+    private func aim() {
+        guard let selected else {
+            strength.target = 0
+            return animate()
+        }
+        var goal = first + CGFloat(selected) * step
+        if let pointer, slice(at: pointer) == selected, slices.count > 1 {
+            goal += turn(from: goal, to: atan2(pointer.x - centre.x, pointer.y - centre.y)) * 0.28
+        }
+        let now = (low.value + high.value) / 2
+        // The near way round, even across the bottom of the wheel.
+        goal = now + turn(from: now, to: goal)
+        if strength.value < 0.05 {
+            // Appears as a drop that spreads out.
+            low.snap(to: goal - step * 0.12)
+            high.snap(to: goal + step * 0.12)
+        }
+        let forward = goal >= now
+        low.stiffness = forward ? 190 : 430
+        high.stiffness = forward ? 430 : 190
+        low.target = goal - step / 2
+        high.target = goal + step / 2
+        strength.target = 1
+        animate()
+    }
+
+    /// The pointer moved over the wheel, or left it.
+    func pointerMoved(to point: CGPoint?) {
+        pointer = point
+        if let point, hypot(point.x - centre.x, point.y - centre.y) <= outer {
+            if glow.value < 0.02 {
+                glowX.snap(to: point.x)
+                glowY.snap(to: point.y)
+            }
+            glowX.target = point.x
+            glowY.target = point.y
+            glow.target = 1
+            let depth = (hypot(point.x - centre.x, point.y - centre.y) - (inner + outer) / 2)
+                / ((outer - inner) / 2)
+            swell.target = max(-1, min(1, depth)) * 3
+        } else {
+            glow.target = 0
+            swell.target = 0
+        }
+        aim()
+    }
+
+    private var springs: [ReferenceWritableKeyPath<WheelView, Spring>] {
+        [\.low, \.high, \.strength, \.swell, \.glowX, \.glowY, \.glow, \.words]
+    }
+
+    /// Where the highlight is now, for tests.
+    var highlightEdges: (low: CGFloat, high: CGFloat, strength: CGFloat) {
+        (low.value, high.value, strength.value)
+    }
+
+    var isSettled: Bool { springs.allSatisfy { self[keyPath: $0].isSettled } }
+
+    /// Moves everything on by one moment.
+    func advance(_ seconds: CGFloat) {
+        for spring in springs { self[keyPath: spring].advance(seconds) }
+        needsDisplay = true
+    }
+
+    /// Redraws many times a second, but only while something is moving.
+    private func animate() {
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            for spring in springs { self[keyPath: spring].snap() }
+        }
+        needsDisplay = true
+        guard timer == nil, !isSettled else { return }
+        lastFrame = Date()
+        let timer = Timer(timeInterval: 1 / 120, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.frameTick() }
+        }
+        // Keeps going while a file is being dragged.
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    private func frameTick() {
+        let now = Date()
+        advance(min(1 / 30, CGFloat(now.timeIntervalSince(lastFrame))))
+        lastFrame = now
+        if isSettled { stopAnimating() }
+    }
+
+    func stopAnimating() {
+        timer?.invalidate()
+        timer = nil
     }
 
     private func choose(_ index: Int, urls: [URL]) {
@@ -131,6 +256,8 @@ final class WheelView: NSView {
         context.clear(bounds)
         let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
 
+        drawGlow(context, dark: dark)
+
         // Hairlines between the choices.
         if slices.count > 1 {
             let lines = NSBezierPath()
@@ -139,63 +266,108 @@ final class WheelView: NSView {
                 lines.move(to: point(inner + 8, edge))
                 lines.line(to: point(outer - 10, edge))
             }
-            NSColor.labelColor.withAlphaComponent(0.14).setStroke()
+            NSColor.labelColor.withAlphaComponent(0.12).setStroke()
             lines.lineWidth = 1
             lines.lineCapStyle = .round
             lines.stroke()
         }
 
+        drawHighlight(context)
+
         for (index, slice) in slices.enumerated() {
-            let chosen = index == selected
-            if chosen { highlight(index) }
-            let spot = point((inner + outer) / 2, middle(of: index))
-            let colour: NSColor = chosen ? .white : .labelColor
+            // How much the blue is under this label: it grows and turns white as the blue arrives.
+            let under = coverage(index)
+            let spot = point((inner + outer) / 2 + 5 * under, middle(of: index))
+            context.saveGState()
+            context.translateBy(x: spot.x, y: spot.y)
+            let size = 1 + 0.17 * under
+            context.scaleBy(x: size, y: size)
             if let symbol = slice.symbol {
-                let tint: NSColor = chosen ? .white : .brand
+                let tint = mix(.brand, .white, under)
                 let look = NSImage.SymbolConfiguration(pointSize: 19, weight: .semibold)
                     .applying(.init(paletteColors: [tint]))
                 if let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
                     .withSymbolConfiguration(look) {
-                    icon.draw(in: NSRect(x: spot.x - icon.size.width / 2, y: spot.y + 1,
+                    icon.draw(in: NSRect(x: -icon.size.width / 2, y: 1,
                                          width: icon.size.width, height: icon.size.height))
                 }
-                write(slice.title, size: 12, weight: .semibold, colour: colour,
-                      in: NSRect(x: spot.x - 44, y: spot.y - 19, width: 88, height: 18))
+                write(slice.title, size: 12, weight: .semibold, colour: mix(.labelColor, .white, under),
+                      in: NSRect(x: -44, y: -19, width: 88, height: 18))
             } else {
-                write(slice.title, size: 17, weight: .bold, colour: colour,
-                      in: NSRect(x: spot.x - 40, y: spot.y - 14, width: 80, height: 28))
+                write(slice.title, size: 17, weight: .bold, colour: mix(.labelColor, .white, under),
+                      in: NSRect(x: -40, y: -14, width: 80, height: 28))
             }
+            context.restoreGState()
         }
 
         let middle = circle(Self.hub)
         NSColor.white.withAlphaComponent(dark ? 0.08 : 0.45).setFill()
         middle.fill()
-        NSColor.white.withAlphaComponent(dark ? 0.22 : 0.8).setStroke()
-        middle.lineWidth = 1
+        mix(.white.withAlphaComponent(dark ? 0.22 : 0.8), .brand, strength.value * 0.8).setStroke()
+        middle.lineWidth = 1 + strength.value * 0.5
         middle.stroke()
 
         let chosen = selected.map { slices[$0] }
         let title = chosen.map { $0.symbol == nil ? "To \($0.title)" : $0.title } ?? heading
-        write(title, size: 13, weight: .semibold, colour: .labelColor,
-              in: NSRect(x: centre.x - 54, y: centre.y - 6, width: 108, height: 36))
-        let detail = selected.flatMap { estimates[$0] } ?? "Esc to close"
-        write(detail, size: 11, weight: .regular, colour: .secondaryLabelColor,
-              in: NSRect(x: centre.x - 52, y: centre.y - 34, width: 104, height: 26))
+        let fade = max(0, min(1, words.value))
+        let rise = (1 - fade) * 5
+        write(title, size: 13, weight: .semibold, colour: NSColor.labelColor.withAlphaComponent(fade),
+              in: NSRect(x: centre.x - 54, y: centre.y - 6 - rise, width: 108, height: 36))
+        let detail = selected.flatMap { estimates[$0] } ?? "Click away to close"
+        write(detail, size: 11, weight: .regular,
+              colour: NSColor.secondaryLabelColor.withAlphaComponent(0.8 * fade),
+              in: NSRect(x: centre.x - 52, y: centre.y - 36 - rise, width: 104, height: 28))
     }
 
-    /// A rounded blue shape filling the chosen slice.
-    private func highlight(_ index: Int) {
-        let corner: CGFloat = 9
-        let near = inner + 3 + corner, far = outer - 7 - corner
+    private func coverage(_ index: Int) -> CGFloat {
+        let shown = max(0, min(1, strength.value))
+        if slices.count == 1 { return shown }
+        let at = first + CGFloat(index) * step
+        let away = abs(turn(from: (low.value + high.value) / 2, to: at))
+        let reach = (high.value - low.value) / 2
+        return max(0, min(1, (reach - away) / (step * 0.45) + 0.5)) * shown
+    }
+
+    private func mix(_ from: NSColor, _ to: NSColor, _ amount: CGFloat) -> NSColor {
+        guard let a = from.usingColorSpace(.sRGB), let b = to.usingColorSpace(.sRGB) else { return from }
+        return a.blended(withFraction: max(0, min(1, amount)), of: b) ?? from
+    }
+
+    /// A soft light on the glass that follows the pointer.
+    private func drawGlow(_ context: CGContext, dark: Bool) {
+        let shown = max(0, min(1, glow.value))
+        guard shown > 0.01 else { return }
+        context.saveGState()
+        let ring = circle(outer)
+        ring.append(circle(Self.hub))
+        ring.windingRule = .evenOdd
+        ring.addClip()
+        let at = CGPoint(x: glowX.value, y: glowY.value)
+        let light = NSColor.brand.blended(withFraction: 0.5, of: .white) ?? .white
+        NSGradient(starting: light.withAlphaComponent((dark ? 0.30 : 0.40) * shown),
+                   ending: light.withAlphaComponent(0))?
+            .draw(fromCenter: at, radius: 0, toCenter: at, radius: 95, options: [])
+        context.restoreGState()
+    }
+
+    /// The rounded blue drop that slides between the choices.
+    private func drawHighlight(_ context: CGContext) {
+        let shown = max(0, min(1, strength.value))
+        guard shown > 0.01, !slices.isEmpty else { return }
+        let corner: CGFloat = 11
+        let near = inner + 3 + corner
+        let far = min(outer - 3 - corner, outer - 7 - corner + swell.value)
         let path: NSBezierPath
         if slices.count == 1 {
             path = circle(far)
             path.append(circle(near))
             path.windingRule = .evenOdd
         } else {
-            let at = middle(of: index)
+            let at = .pi / 2 - (low.value + high.value) / 2
+            let half = max(0, high.value - low.value) / 2
             // Narrower in angle further in, so the gaps between slices stay even.
-            let wide = step / 2 - (corner + 3) / far, narrow = step / 2 - (corner + 3) / near
+            let wide = max(0.002, half - (corner + 3) / far)
+            let narrow = max(0.001, half - (corner + 3) / near)
             path = NSBezierPath()
             path.appendArc(withCenter: centre, radius: far, startAngle: degrees(at + wide),
                            endAngle: degrees(at - wide), clockwise: true)
@@ -203,12 +375,23 @@ final class WheelView: NSView {
                            endAngle: degrees(at + narrow), clockwise: false)
             path.close()
         }
+        path.lineWidth = corner * 2
+        path.lineJoinStyle = .round
+
+        context.saveGState()
+        context.setAlpha(shown)
+        context.setShadow(offset: .zero, blur: 16, color: NSColor.brand.withAlphaComponent(0.75).cgColor)
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
         NSColor.brand.setFill()
         NSColor.brand.setStroke()
         path.fill()
-        path.lineWidth = corner * 2
-        path.lineJoinStyle = .round
         path.stroke()
+        // A sheen across the top, painted only where the blue already is.
+        context.setBlendMode(.sourceAtop)
+        NSGradient(colors: [NSColor.white.withAlphaComponent(0.34), NSColor.white.withAlphaComponent(0.04),
+                            NSColor.black.withAlphaComponent(0.10)])?.draw(in: bounds, angle: -90)
+        context.endTransparencyLayer()
+        context.restoreGState()
     }
 
     private func degrees(_ radians: CGFloat) -> CGFloat { radians * 180 / .pi }
@@ -241,10 +424,15 @@ final class WheelView: NSView {
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { dragging(sender) }
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { dragging(sender) }
-    override func draggingExited(_ sender: NSDraggingInfo?) { select(nil) }
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        select(nil)
+        pointerMoved(to: nil)
+    }
 
     private func dragging(_ sender: NSDraggingInfo) -> NSDragOperation {
-        select(slice(at: convert(sender.draggingLocation, from: nil)))
+        let point = convert(sender.draggingLocation, from: nil)
+        select(slice(at: point))
+        pointerMoved(to: point)
         guard selected != nil else { return [] }
         // Held keys limit what the other app allows. Never "move", so files stay put.
         let allowed = sender.draggingSourceOperationMask
@@ -267,13 +455,18 @@ final class WheelView: NSView {
 
     override func updateTrackingAreas() {
         trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .activeAlways], owner: self))
+        addTrackingArea(NSTrackingArea(
+            rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways], owner: self))
         super.updateTrackingAreas()
     }
 
     override func mouseMoved(with event: NSEvent) {
-        if let index = slice(at: convert(event.locationInWindow, from: nil)) { select(index) }
+        let point = convert(event.locationInWindow, from: nil)
+        if let index = slice(at: point) { select(index) }
+        pointerMoved(to: point)
     }
+
+    override func mouseExited(with event: NSEvent) { pointerMoved(to: nil) }
 
     override func mouseUp(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
@@ -286,6 +479,7 @@ final class WheelView: NSView {
 
     override func keyDown(with event: NSEvent) {
         guard !slices.isEmpty else { return }
+        pointer = nil
         switch event.keyCode {
         case 124, 125: select(((selected ?? -1) + 1) % slices.count)             // right, down
         case 123, 126: select(((selected ?? 0) + slices.count - 1) % slices.count) // left, up

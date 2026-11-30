@@ -74,7 +74,7 @@ private struct WheelSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Toggle("Use the wheel", isOn: $settings.wheelEnabled)
-            Note("Start dragging a file, then tap the key below while still holding the mouse button. Drop the file on a file type. You can also let go, then use the arrow keys and Return. Esc closes the wheel.")
+            Note("Start dragging a file, then tap the key below while still holding the mouse button. Drop the file on a file type. You can also let go, then use the arrow keys and Return. Click anywhere outside the wheel, or press Esc, to close it.")
             Picker("Wheel key", selection: $settings.wheelKey) {
                 ForEach(WheelKey.allCases) { Text($0.title).tag($0) }
             }
@@ -106,10 +106,7 @@ private struct RecipeSettings: View {
     private var available: [Goal] { Engine.recipeSteps(for: kind) }
 
     private func title(_ id: String, _ kind: FileKind) -> String {
-        // A step may belong to the file type an earlier step produced.
-        ([kind] + FileKind.allCases).lazy
-            .compactMap { Engine.recipeSteps(for: $0).first { $0.id == id }?.title }
-            .first ?? id
+        Engine.stepTitle(id, kind: kind)
     }
 
     var body: some View {
@@ -149,7 +146,7 @@ private struct RecipeSettings: View {
             HStack {
                 Menu("Add a step") {
                     ForEach(available) { goal in
-                        Button("\(goal.action.rawValue): \(goal.title)") { steps.append(goal.id) }
+                        Button(goal.title) { steps.append(goal.id) }
                     }
                 }
                 .frame(width: 150)
@@ -197,7 +194,7 @@ private struct FolderSettings: View {
                         VStack(alignment: .leading) {
                             Text(rule.folder.lastPathComponent).appFont(.strong)
                             Note("New \(rule.kind.title(count: 2).dropFirst(2)) → "
-                                 + (choices(rule.kind).first { $0.0 == rule.action }?.1 ?? rule.action))
+                                 + (choices(rule.kind).first { $0.0 == rule.action }?.1 ?? Engine.stepTitle(rule.action, kind: rule.kind)))
                         }
                         .help(rule.folder.path)
                         Spacer()

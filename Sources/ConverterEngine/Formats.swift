@@ -50,7 +50,7 @@ extension Engine {
     }
 }
 
-private extension Goal {
+extension Goal {
     func titled(_ title: String) -> Goal {
         Goal(id: id, action: action, title: title, detail: detail, symbol: symbol,
              operation: operation, nameSuffix: nameSuffix, interaction: interaction, isMain: isMain)

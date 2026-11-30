@@ -14,6 +14,8 @@ final class WheelController {
     private let view = WheelView(frame: NSRect(x: 0, y: 0, width: WheelView.side, height: WheelView.side))
     private var panel: NSPanel?
     private var urls: [URL] = []
+    private var closing = false
+    private var clickMonitors: [Any] = []
 
     init(model: AppModel, runner: QuickRunner) {
         self.model = model
@@ -21,7 +23,7 @@ final class WheelController {
         view.close = { [weak self] in self?.close() }
     }
 
-    var isOpen: Bool { panel?.isVisible == true }
+    var isOpen: Bool { panel?.isVisible == true && !closing }
 
     func show(for urls: [URL], at point: CGPoint = NSEvent.mouseLocation) {
         // Tapping the key again leaves the wheel as it is.
@@ -32,7 +34,8 @@ final class WheelController {
         self.panel = panel
         view.show(slices, heading: heading, urls: urls)
 
-        if !isOpen {
+        let appearing = !isOpen
+        if appearing {
             let side = WheelView.side + WheelView.margin * 2
             var origin = CGPoint(x: point.x - side / 2, y: point.y - side / 2)
             let screen = NSScreen.screens.first { $0.frame.contains(point) } ?? NSScreen.main
@@ -43,13 +46,83 @@ final class WheelController {
             }
             panel.setFrameOrigin(origin)
         }
+        closing = false
+        panel.ignoresMouseEvents = false
+        if appearing { panel.alphaValue = 0 }
         panel.orderFrontRegardless()
         panel.makeKey()
         panel.makeFirstResponder(view)
+        if appearing {
+            grow(panel)
+            watchClicks()
+        }
     }
 
     func close() {
-        panel?.orderOut(nil)
+        clickMonitors.forEach(NSEvent.removeMonitor)
+        clickMonitors = []
+        view.stopAnimating()
+        guard let panel, panel.isVisible, !closing else { return }
+        closing = true
+        // Clicks go straight through while it fades.
+        panel.ignoresMouseEvents = true
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.16
+            panel.animator().alphaValue = 0
+        }, completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                // It may have been opened again while fading.
+                guard let self, self.closing else { return }
+                self.panel?.orderOut(nil)
+                self.closing = false
+            }
+        })
+    }
+
+    /// Fades in and springs up to size.
+    private func grow(_ panel: NSPanel) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.16
+            panel.animator().alphaValue = 1
+        }
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              let glass = panel.contentView?.subviews.first else { return }
+        glass.wantsLayer = true
+        let middle = glass.bounds.width / 2
+        var small = CATransform3DMakeTranslation(middle, middle, 0)
+        small = CATransform3DScale(small, 0.78, 0.78, 1)
+        small = CATransform3DTranslate(small, -middle, -middle, 0)
+        let spring = CASpringAnimation(keyPath: "transform")
+        spring.fromValue = small
+        spring.toValue = CATransform3DIdentity
+        spring.stiffness = 320
+        spring.damping = 21
+        spring.duration = spring.settlingDuration
+        glass.layer?.add(spring, forKey: "grow")
+    }
+
+    // MARK: - Clicking away
+
+    /// A click anywhere outside the wheel puts it away, whichever app it lands in.
+    private func watchClicks() {
+        guard clickMonitors.isEmpty else { return }
+        let buttons: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        // Other apps and the desktop.
+        let elsewhere = NSEvent.addGlobalMonitorForEvents(matching: buttons) { [weak self] _ in
+            MainActor.assumeIsolated { self?.clicked(at: NSEvent.mouseLocation) }
+        }
+        // Converter's own windows.
+        let here = NSEvent.addLocalMonitorForEvents(matching: buttons) { [weak self] event in
+            MainActor.assumeIsolated { self?.clicked(at: NSEvent.mouseLocation) }
+            return event
+        }
+        clickMonitors = [elsewhere, here].compactMap { $0 }
+    }
+
+    /// Closes the wheel if a point on screen is outside its round shape.
+    func clicked(at point: CGPoint) {
+        guard isOpen, let frame = panel?.frame else { return }
+        if hypot(point.x - frame.midX, point.y - frame.midY) > WheelView.side / 2 { close() }
     }
 
     private func makePanel() -> NSPanel {

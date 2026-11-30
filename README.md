@@ -20,20 +20,26 @@ Drop files or folders on the window, the Dock icon or the menu bar icon. You can
 also click the drop zone, press **Cmd+O**, or press **Shift+Cmd+V** to use what
 you copied.
 
-| You drop | Main buttons | Under "More options" |
-|---|---|---|
-| Photos | PDF, JPEG, email size, searchable PDF, safe to share, rename, hide private parts, all in one PDF | PNG, crop, rotate, size limit, words, formats, before and after |
-| PDFs | Email size, searchable, safe to share, hide private parts, pull out pages, join, words | Split, pages as pictures, size limit, rotate, remove password |
-| Videos | MP4, GIF, email size, 720p, sound only, safe to share, join | Size limit, crop, HEVC, MOV, MP3, rotate |
-| Sound | M4A, MP3, WAV, smaller, safe to share, join | Size limit |
-| Text and documents | PDF, Word, plain text, join, e-book | Web page, rich text, Markdown, rename |
-| Web page or address | PDF, words | |
+After a drop there are two sections. **Convert to** lists the file types (the same
+ones as the wheel). **Tools** lists the other jobs, once each. A row with choices
+opens when pressed.
+
+| You drop | Tools |
+|---|---|
+| Photos | Make it smaller, Combine, Read the words, Crop and rotate, Safe to share, Name it for me |
+| PDFs | Make it smaller, Combine, Make it searchable, Pages, Rotate and unlock, Safe to share, Name it for me |
+| Videos | Make it smaller, Combine, Crop and rotate, Safe to share |
+| Sound | Make it smaller, Combine, Safe to share |
+| Text and documents | Combine, Name it for me |
+| Web page or address | none, just PDF or TXT |
+
+Combine appears when there is more than one file.
 
 Extra, from the window:
 
 - **Recent** (Cmd+Y): earlier work, with Undo. Undo moves new files to the Trash
   or puts old names back.
-- **Hover a button** to see the predicted size.
+- **Hover a choice** to see the predicted size.
 
 ### The wheel
 
@@ -41,7 +47,7 @@ Extra, from the window:
 2. Tap **Shift**. The wheel shows the file types it can become.
 3. Drop the file on a type. Or let go, then use the arrows and Return.
 4. **Open app** (always at the bottom) opens the window with your files loaded.
-5. **Esc** closes it.
+5. Click anywhere outside the wheel, or press **Esc**, to close it.
 
 | You drag | Wheel shows |
 |---|---|
@@ -103,5 +109,5 @@ swift run EngineCheck
 For a Java developer: `Engine` is like a class of static service methods, a
 `struct` is like a record, an `enum` with values (see `Operation`) is like a
 sealed interface, and `AppModel` is the controller that the views watch. To add a
-new button, add a `Goal` in `Goals.swift`; a new kind of work needs an
+new button, add a `Goal` in `Goals.swift` and list it in `Tools.swift`; a new kind of work needs an
 `Operation` case and a branch in `Engine.produce`.

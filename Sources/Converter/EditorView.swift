@@ -25,7 +25,7 @@ struct EditorView: View {
         VStack(spacing: 12) {
             ScreenHeader(title: goal.title) { model.screen = .choose(batch) }
             Text(cropping ? "Drag over the part you want to keep."
-                          : "Drag over anything private. Click a box to remove it.")
+                          : "Drag over anything private. Click a box to remove it. Hidden details are always removed.")
                 .appFont(.large)
 
             if needsPassword {
@@ -71,9 +71,9 @@ struct EditorView: View {
                 }
                 Spacer()
                 if busy { ProgressView().controlSize(.small) }
-                Button(cropping ? "Save cropped copy" : "Save safe copy", action: save)
+                Button(saveTitle, action: save)
                     .mainButton()
-                    .disabled(areas.isEmpty || busy)
+                    .disabled(busy || (cropping && areas.isEmpty))
             }
         }
         .controlSize(.large)
@@ -150,6 +150,11 @@ struct EditorView: View {
             .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
     }
 
+    private var saveTitle: String {
+        if cropping { return "Save cropped copy" }
+        return areas.isEmpty ? "Just remove hidden details" : "Save safe copy"
+    }
+
     private var secret: String? { password.isEmpty ? nil : password }
 
     private func load() async {
@@ -203,6 +208,12 @@ struct EditorView: View {
     }
 
     private func save() {
+        // Nothing to black out: only the hidden details need removing.
+        if !cropping && areas.isEmpty,
+           let clean = Engine.goal(id: batch.kind == .pdf ? "pdf-safe" : "safe", for: batch) {
+            model.run(clean, on: batch, options: RunOptions(password: secret))
+            return
+        }
         busy = true
         Task {
             let result = cropping

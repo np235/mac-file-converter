@@ -17,20 +17,23 @@ public struct Recipe: Identifiable, Codable, Equatable, Sendable {
 
 extension Engine {
 
-    /// Buttons that can be a recipe step: anything that doesn't stop to ask a question.
+    /// What can be a recipe step: the same choices the app shows, minus any that
+    /// stop to ask a question.
     public static func recipeSteps(for kind: FileKind) -> [Goal] {
-        let ext: [FileKind: (String, String)] = [
-            .image: ("webp", "webp"), .pdf: ("pdf", "pdf"), .video: ("mkv", "mkv"),
-            .audio: ("aac", "aac"), .text: ("txt", "md"), .document: ("odt", "odt"),
-            .webPage: ("html", "html"),
-        ]
-        // Two stand-in files, so that "combine" buttons are listed too.
-        let (first, second) = ext[kind]!
-        let samples = [URL(fileURLWithPath: "/tmp/a.\(first)"), URL(fileURLWithPath: "/tmp/b.\(second)")]
         var seen = Set<String>()
-        return (goals(for: Batch(kind: kind, urls: samples))
-            + goals(for: Batch(kind: kind, urls: [samples[0]])))
-            .filter { $0.interaction == .none && seen.insert($0.id).inserted }
+        var steps: [Goal] = []
+        // One file and two, so that single-file and "combine" choices are both listed.
+        for count in [2, 1] {
+            let batch = sampleBatch(kind, count: count)
+            steps += formatChoices(for: batch).map { $0.titled("Convert to \($0.title)") }
+            steps += toolGroups(for: batch).flatMap { group in
+                group.tools.map { tool in
+                    group.tools.count == 1 && !group.hasCustom
+                        ? tool : tool.titled("\(group.title): \(tool.title)")
+                }
+            }
+        }
+        return steps.filter { $0.interaction == .none && seen.insert($0.id).inserted }
     }
 
     /// Runs each step on the result of the one before. Only the final files are kept.
