@@ -232,13 +232,15 @@ extension Engine {
                  operation: .video(VideoSettings(hevc: true)), nameSuffix: "archive", isMain: false),
             Goal(id: "mov", action: .convert, title: "For Apple editing", detail: "MOV video",
                  symbol: "film", operation: .video(VideoSettings(container: .mov)), isMain: false),
-            Goal(id: "sound-mp3", action: .extract, title: "Sound as MP3", symbol: "music.note",
-                 operation: .audio(.mp3, small: false), isMain: false),
             Goal(id: "rotate-right", action: .tidy, title: "Turn right", symbol: "rotate.right",
                  operation: .rotate(degrees: 90), nameSuffix: "turned", isMain: false),
             Goal(id: "rotate-left", action: .tidy, title: "Turn left", symbol: "rotate.left",
                  operation: .rotate(degrees: 270), nameSuffix: "turned", isMain: false),
         ]
+        if ExternalTool.ffmpeg.isInstalled {
+            goals.append(Goal(id: "sound-mp3", action: .extract, title: "Sound as MP3", symbol: "music.note",
+                              operation: .audio(.mp3, small: false), isMain: false))
+        }
         return goals
     }
 

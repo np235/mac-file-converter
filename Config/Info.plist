@@ -37,6 +37,37 @@
                 <string>public.folder</string>
             </array>
         </dict>
+        <dict>
+            <!-- Types the Mac may not know by itself. -->
+            <key>CFBundleTypeName</key>
+            <string>Other file to convert</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>CFBundleTypeExtensions</key>
+            <array>
+                <string>mkv</string>
+                <string>avi</string>
+                <string>webm</string>
+                <string>wmv</string>
+                <string>flv</string>
+                <string>mpg</string>
+                <string>mpeg</string>
+                <string>3gp</string>
+                <string>mts</string>
+                <string>m2ts</string>
+                <string>flac</string>
+                <string>ogg</string>
+                <string>opus</string>
+                <string>wma</string>
+                <string>caf</string>
+                <string>md</string>
+                <string>markdown</string>
+                <string>epub</string>
+                <string>odt</string>
+            </array>
+        </dict>
     </array>
     <!-- Finder's right-click menu: Quick Actions / Services. -->
     <key>NSServices</key>

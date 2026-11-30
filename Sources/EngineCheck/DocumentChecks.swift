@@ -127,6 +127,10 @@ func uniqueChecks(_ folder: URL) async throws {
     let blank = folder.appendingPathComponent("blank.jpg")
     save(canvas(100, 100).makeImage()!, blank, type: .jpeg)
     check(Renamer.suggest(for: blank, kind: .image).name == "blank", "no words keeps the name")
+    let wordy = folder.appendingPathComponent(String(repeating: "long ", count: 30) + "end.jpg")
+    try FileManager.default.copyItem(at: blank, to: wordy)
+    _ = Renamer.apply([Renamer.suggest(for: wordy, kind: .image)])
+    check(FileManager.default.fileExists(atPath: wordy.path), "an untouched long name is not shortened")
 
     let taken = folder.appendingPathComponent("Woolworths 2026-10-12.jpg")
     try Data("already here".utf8).write(to: taken)

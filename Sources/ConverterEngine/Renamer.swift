@@ -140,8 +140,10 @@ public enum Renamer {
     public static func apply(_ suggestions: [NameSuggestion]) -> [FileResult] {
         suggestions.map { suggestion in
             let url = suggestion.url
-            guard let name = OutputFile.safeName(suggestion.name),
-                  name != url.deletingPathExtension().lastPathComponent else {
+            let current = url.deletingPathExtension().lastPathComponent
+            // Compared before tidying, so an untouched name is never shortened.
+            guard suggestion.name != current,
+                  let name = OutputFile.safeName(suggestion.name), name != current else {
                 return FileResult(input: url, outcome: .skipped("The name stayed the same."))
             }
             // Moving into a temporary name first lets OutputFile pick a free one.

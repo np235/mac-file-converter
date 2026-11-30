@@ -112,8 +112,8 @@ private final class DropCatcher: NSView {
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.4).cgColor
         wantsLayer = true
+        layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.4).cgColor
         return .copy
     }
 
