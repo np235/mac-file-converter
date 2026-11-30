@@ -196,7 +196,8 @@ private struct NoticeView: View {
         }
         .padding(12)
         .frame(width: 340, height: 130, alignment: .topLeading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.secondary.opacity(0.25)))
+        .glassCard(14)
+        .background(GlassBackground(radius: 14))
+        .tint(.brand)
     }
 }

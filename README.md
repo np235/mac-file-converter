@@ -36,12 +36,21 @@ Extra, from the window:
 ### The wheel
 
 1. Start dragging a file in Finder and keep the mouse button down.
-2. Tap **Shift** (convert), **Command** (size and shape) or **Control** (AirDrop,
-   copy, show).
-3. Drop the file on a slice. Or let go, then use the arrows and Return.
+2. Tap **Shift**. The wheel shows the file types it can become.
+3. Drop the file on a type. Or let go, then use the arrows and Return.
 4. **Esc** closes it.
 
-Change the keys in Settings, Wheel.
+| You drag | Wheel shows |
+|---|---|
+| Photos | JPEG, PNG, HEIC, WebP, TIFF, GIF, PDF |
+| PDFs | JPEG, PNG, HEIC, TIFF, TXT |
+| Videos | MP4, MOV, GIF, M4A, MP3, WAV |
+| Sound | M4A, MP3, WAV |
+| Text and documents | PDF, DOCX, TXT, RTF, HTML, EPUB, MD |
+| Web pages | PDF, TXT |
+
+The file's own type is left out. Everything else (shrink, safe to share, crop,
+recipes) is in the app. Change the key in Settings, Wheel.
 
 ### Finder, menu bar, folders, recipes
 
@@ -81,6 +90,7 @@ swift run EngineCheck
 | `Sources/ConverterEngine` | All conversion logic, no windows |
 | `Sources/Converter` | SwiftUI window, settings, menu bar |
 | `Sources/Converter/Wheel` | The radial wheel |
+| `Sources/Converter/Glass.swift` | Colours and the glass look |
 | `Sources/EngineCheck` | Engine self-test |
 | `Converter.xcodeproj` | The Mac app project |
 | `Package.swift` | Describes the engine package the app uses |

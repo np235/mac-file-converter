@@ -2,22 +2,9 @@ import ConverterEngine
 import ServiceManagement
 import SwiftUI
 
-/// The three wheels and the key that opens each.
-enum WheelRing: String, CaseIterable, Identifiable {
-    case goals, tools, files
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .goals: return "Convert wheel"
-        case .tools: return "Size and shape wheel"
-        case .files: return "File actions wheel"
-        }
-    }
-}
-
+/// The key that opens the wheel.
 enum WheelKey: String, CaseIterable, Identifiable {
-    case shift, command, control, option, off
+    case shift, command, control, option
     var id: String { rawValue }
 
     var title: String {
@@ -26,17 +13,15 @@ enum WheelKey: String, CaseIterable, Identifiable {
         case .command: return "⌘ Command"
         case .control: return "⌃ Control"
         case .option: return "⌥ Option"
-        case .off: return "Off"
         }
     }
 
-    var flag: CGEventFlags? {
+    var flag: CGEventFlags {
         switch self {
         case .shift: return .maskShift
         case .command: return .maskCommand
         case .control: return .maskControl
         case .option: return .maskAlternate
-        case .off: return nil
         }
     }
 }
@@ -49,11 +34,7 @@ final class AppSettings: ObservableObject {
     @Published var bigText: Bool { didSet { store.set(bigText, forKey: "bigText") } }
     @Published var menuBarIcon: Bool { didSet { store.set(menuBarIcon, forKey: "menuBarIcon") } }
     @Published var wheelEnabled: Bool { didSet { store.set(wheelEnabled, forKey: "wheelEnabled") } }
-    @Published var wheelKeys: [WheelRing: WheelKey] {
-        didSet {
-            for (ring, key) in wheelKeys { store.set(key.rawValue, forKey: "wheelKey.\(ring.rawValue)") }
-        }
-    }
+    @Published var wheelKey: WheelKey { didSet { store.set(wheelKey.rawValue, forKey: "wheelKey") } }
     @Published var recipes: [Recipe] { didSet { save(recipes, "recipes") } }
     @Published var watchRules: [WatchRule] { didSet { save(watchRules, "watchRules") } }
 
@@ -62,11 +43,7 @@ final class AppSettings: ObservableObject {
         bigText = store.bool(forKey: "bigText")
         menuBarIcon = store.bool(forKey: "menuBarIcon")
         wheelEnabled = store.bool(forKey: "wheelEnabled")
-        let fallback: [WheelRing: WheelKey] = [.goals: .shift, .tools: .command, .files: .control]
-        wheelKeys = Dictionary(uniqueKeysWithValues: WheelRing.allCases.map { ring in
-            let saved = UserDefaults.standard.string(forKey: "wheelKey.\(ring.rawValue)")
-            return (ring, saved.flatMap(WheelKey.init) ?? fallback[ring]!)
-        })
+        wheelKey = store.string(forKey: "wheelKey").flatMap(WheelKey.init) ?? .shift
         recipes = Self.load("recipes") ?? []
         watchRules = Self.load("watchRules") ?? []
     }

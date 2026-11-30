@@ -39,7 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var mainWindow: NSWindow?
     private var settingsWindow: NSWindow?
     private lazy var runner = QuickRunner(model: model)
-    private lazy var wheel = WheelController(model: model, runner: runner)
+    private lazy var wheel = WheelController(runner: runner)
     private let dragWatcher = DragWatcher()
     private let folderWatcher = FolderWatcher()
     private var folderTimer: Timer?
@@ -47,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var subscriptions: Set<AnyCancellable> = []
 
     override init() {
+        Theme.useBlueControls()
         super.init()
         model.showWindow = { [weak self] in self?.showWindow() }
     }
@@ -63,8 +64,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             history: { [weak self] in self?.model.showHistory() },
             settings: { [weak self] in self?.showSettings() }))
 
-        dragWatcher.keys = { [weak self] in self?.model.settings.wheelKeys ?? [:] }
-        dragWatcher.onKey = { [weak self] ring, urls in self?.wheel.show(ring, for: urls) }
+        dragWatcher.key = { [weak self] in self?.model.settings.wheelKey ?? .shift }
+        dragWatcher.onKey = { [weak self] urls in self?.wheel.show(for: urls) }
         dragWatcher.onEscape = { [weak self] in self?.wheel.close() }
 
         model.settings.$menuBarIcon
@@ -114,6 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .environmentObject(model)
                 .environmentObject(model.settings)
                 .frame(minWidth: 560, minHeight: 600)
+                .glassWindow()
             mainWindow = makeWindow("Converter", view, size: NSSize(width: 640, height: 720), resizable: true)
         }
         present(mainWindow)
@@ -123,6 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if settingsWindow == nil {
             let view = SettingsView(settings: model.settings)
                 .environmentObject(model)
+                .glassWindow()
             settingsWindow = makeWindow("Converter Settings", view, size: NSSize(width: 600, height: 480),
                                         resizable: false)
         }
@@ -136,6 +139,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: style,
                               backing: .buffered, defer: false)
         window.title = title
+        // Lets the desktop show through, title bar included.
+        window.styleMask.insert(.fullSizeContentView)
+        window.titlebarAppearsTransparent = true
+        window.isOpaque = false
+        window.backgroundColor = .clear
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: view)
         window.setContentSize(size)

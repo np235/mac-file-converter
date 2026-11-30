@@ -53,7 +53,7 @@ private struct HistoryRow: View {
                 .help(entry.renames.isEmpty ? "Move these new files to the Trash" : "Put the old names back")
         }
         .padding(10)
-        .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+        .glassCard(10)
         .onDrag {
             files.first.flatMap { NSItemProvider(contentsOf: $0) } ?? NSItemProvider()
         }

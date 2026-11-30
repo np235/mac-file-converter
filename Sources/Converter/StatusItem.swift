@@ -110,7 +110,7 @@ private final class DropCatcher: NSView {
     // Unhandled clicks travel up to the button underneath.
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.4).cgColor
+        layer?.backgroundColor = NSColor.brand.withAlphaComponent(0.4).cgColor
         return .copy
     }
 

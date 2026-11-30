@@ -6,8 +6,8 @@ import AppKit
 /// drag clipboard, so macOS asks for no extra permission.
 @MainActor
 final class DragWatcher {
-    var keys: () -> [WheelRing: WheelKey] = { [:] }
-    var onKey: (WheelRing, [URL]) -> Void = { _, _ in }
+    var key: () -> WheelKey = { .shift }
+    var onKey: ([URL]) -> Void = { _ in }
     var onEscape: () -> Void = {}
 
     private var timer: Timer?
@@ -68,13 +68,11 @@ final class DragWatcher {
         wasDown = true
         // The drag clipboard changes when something starts being dragged.
         guard pasteboard.changeCount != restingCount else { return }
-        for (ring, key) in keys() {
-            // Only the moment a key goes down counts, so a key held from before is ignored.
-            guard let flag = key.flag, flags.contains(flag), !previous.contains(flag) else { continue }
-            let urls = Self.urls(on: pasteboard)
-            if !urls.isEmpty { onKey(ring, urls) }
-            return
-        }
+        // Only the moment the key goes down counts, so a key held from before is ignored.
+        let flag = key().flag
+        guard flags.contains(flag), !previous.contains(flag) else { return }
+        let urls = Self.urls(on: pasteboard)
+        if !urls.isEmpty { onKey(urls) }
     }
 
     static func urls(on pasteboard: NSPasteboard) -> [URL] {

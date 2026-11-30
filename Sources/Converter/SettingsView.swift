@@ -4,16 +4,30 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject var settings: AppSettings
 
+    private enum Page: String, CaseIterable {
+        case general = "General", wheel = "Wheel", recipes = "Recipes", folders = "Watched folders"
+    }
+    @State private var page = Page.general
+
     var body: some View {
-        TabView {
-            GeneralSettings(settings: settings)
-                .tabItem { Label("General", systemImage: "gearshape") }
-            WheelSettings(settings: settings)
-                .tabItem { Label("Wheel", systemImage: "circle.grid.cross") }
-            RecipeSettings(settings: settings)
-                .tabItem { Label("Recipes", systemImage: "wand.and.stars") }
-            FolderSettings(settings: settings)
-                .tabItem { Label("Watched folders", systemImage: "folder.badge.gearshape") }
+        VStack(spacing: 14) {
+            // A plain row of tabs: the system's tab bar hides them away in this kind of window.
+            Picker("Settings page", selection: $page) {
+                ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: 440)
+
+            Group {
+                switch page {
+                case .general: GeneralSettings(settings: settings)
+                case .wheel: WheelSettings(settings: settings)
+                case .recipes: RecipeSettings(settings: settings)
+                case .folders: FolderSettings(settings: settings)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .padding(20)
         .frame(width: 600, height: 480)
@@ -60,22 +74,12 @@ private struct WheelSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Toggle("Use the wheel", isOn: $settings.wheelEnabled)
-            Note("Start dragging a file, then tap a key below while still holding the mouse button. Drop the file on a choice. You can also let go, then use the arrow keys and Return. Esc closes the wheel.")
-            ForEach(WheelRing.allCases) { ring in
-                Picker(ring.title, selection: Binding(
-                    get: { settings.wheelKeys[ring] ?? .off },
-                    set: { key in
-                        var keys = settings.wheelKeys
-                        // One key can't open two wheels.
-                        for other in WheelRing.allCases where keys[other] == key { keys[other] = .off }
-                        keys[ring] = key
-                        settings.wheelKeys = keys
-                    })) {
-                    ForEach(WheelKey.allCases) { Text($0.title).tag($0) }
-                }
-                .frame(maxWidth: 380)
-                .disabled(!settings.wheelEnabled)
+            Note("Start dragging a file, then tap the key below while still holding the mouse button. Drop the file on a file type. You can also let go, then use the arrow keys and Return. Esc closes the wheel.")
+            Picker("Wheel key", selection: $settings.wheelKey) {
+                ForEach(WheelKey.allCases) { Text($0.title).tag($0) }
             }
+            .frame(maxWidth: 300)
+            .disabled(!settings.wheelEnabled)
             Divider()
             Note("The wheel shouldn't need any permission. If it never appears, allow Converter under Input Monitoring, then quit and reopen it.")
             Button("Open Input Monitoring settings") {
@@ -128,6 +132,8 @@ private struct RecipeSettings: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .glassCard(10)
             .frame(minHeight: 120)
 
             Text("New recipe").appFont(.strong)
@@ -199,6 +205,8 @@ private struct FolderSettings: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .glassCard(10)
             .frame(minHeight: 140)
 
             Text("Watch another folder").appFont(.strong)

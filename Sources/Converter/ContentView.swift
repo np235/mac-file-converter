@@ -75,6 +75,7 @@ struct ErrorBanner: View {
         }
         .padding(12)
         .background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.orange.opacity(0.45)))
     }
 }
 
@@ -85,7 +86,7 @@ struct DropHint: View {
             .fill(.regularMaterial)
             .overlay(
                 RoundedRectangle(cornerRadius: 20)
-                    .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 3, dash: [8, 6]))
+                    .strokeBorder(Color.brand, style: StrokeStyle(lineWidth: 3, dash: [8, 6]))
             )
             .overlay(
                 Text("Drop to use these instead")

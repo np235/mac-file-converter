@@ -42,7 +42,7 @@ struct RenameView: View {
                             }
                         }
                         .padding(10)
-                        .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+                        .glassCard(10)
                     }
                     if !finished {
                         HStack {

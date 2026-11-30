@@ -68,7 +68,7 @@ struct DoneView: View {
         if undone { return ("arrow.uturn.backward.circle.fill", .secondary) }
         if lockedMessage != nil { return ("lock.circle.fill", .orange) }
         if failedCount > 0 { return ("exclamationmark.circle.fill", .orange) }
-        return ("checkmark.circle.fill", .green)
+        return ("checkmark.circle.fill", .brand)
     }
 
     var body: some View {
@@ -160,7 +160,7 @@ struct ResultRow: View {
             }
         }
         .padding(10)
-        .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+        .glassCard(10)
         // A finished file can be dragged straight into an email or folder.
         .onDrag {
             result.savedFiles.first.flatMap { NSItemProvider(contentsOf: $0) } ?? NSItemProvider()

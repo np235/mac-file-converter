@@ -28,7 +28,7 @@ struct ChooseView: View {
             }
             if batch.urls.count > 1 {
                 Button("Change the order or remove some") { showOrder = true }
-                    .buttonStyle(.link)
+                    .buttonStyle(PillButtonStyle())
             }
 
             ScrollView {
@@ -56,7 +56,7 @@ struct ChooseView: View {
                         Button(showMore ? "Fewer options" : "More options") {
                             showMore.toggle()
                         }
-                        .buttonStyle(.link)
+                        .buttonStyle(PillButtonStyle())
                     }
                     if showMore {
                         presets
@@ -173,7 +173,7 @@ struct BigButton: View {
             HStack(spacing: 12) {
                 Image(systemName: symbol)
                     .font(.system(size: 24))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Color.brand)
                     .frame(width: 36)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
@@ -187,7 +187,7 @@ struct BigButton: View {
                     if let estimate {
                         Text(estimate)
                             .appFont(.small, weight: .semibold)
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(Color.brand)
                     }
                 }
                 .multilineTextAlignment(.leading)
@@ -195,10 +195,7 @@ struct BigButton: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, minHeight: 78, maxHeight: .infinity)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(Color.accentColor.opacity(hovering ? 0.16 : 0.07))
-            )
+            .glassCard(14, active: hovering)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -238,6 +235,8 @@ struct OrderView: View {
                 }
                 .onMove { urls.move(fromOffsets: $0, toOffset: $1) }
             }
+            .scrollContentBackground(.hidden)
+            .glassCard(10)
             HStack {
                 Button("Sort by name") {
                     urls.sort { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }

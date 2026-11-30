@@ -1,0 +1,49 @@
+import ConverterEngine
+import UniformTypeIdentifiers
+
+/// Every file type the wheel offers really produces that file type.
+@MainActor
+func formatChecks(_ folder: URL) async throws {
+    let photo = folder.appendingPathComponent("photo.png")
+    makeImage(photo, type: .png, width: 800, height: 600)
+    let pdf = folder.appendingPathComponent("paper.pdf")
+    makeTextPDF(pdf, pages: 1)
+    let long = folder.appendingPathComponent("long.pdf")
+    makeTextPDF(long, pages: 3)
+    let clip = folder.appendingPathComponent("clip.mov")
+    try await makeVideo(clip, seconds: 2, width: 640, height: 480)
+    let tone = folder.appendingPathComponent("tone.wav")
+    try makeTone(tone, seconds: 2)
+    let note = folder.appendingPathComponent("note.md")
+    try "# Title\n\nSome words.\n".write(to: note, atomically: true, encoding: .utf8)
+    let page = folder.appendingPathComponent("page.html")
+    try "<h1>Hello</h1><p>Some words.</p>".write(to: page, atomically: true, encoding: .utf8)
+
+    for input in [photo, pdf, clip, tone, note, page] {
+        let batch = try Engine.batch(for: [input])
+        let choices = Engine.formatChoices(for: batch)
+        check((2...8).contains(choices.count),
+              "\(input.lastPathComponent) offers \(choices.map(\.title).joined(separator: " "))")
+        check(!choices.contains { $0.title.lowercased() == input.pathExtension },
+              "\(input.lastPathComponent) doesn't offer its own type")
+        for choice in choices {
+            let results = await Engine.run(choice, on: batch, options: RunOptions(
+                outputFolder: folder.appendingPathComponent("\(input.pathExtension)-\(choice.title)")))
+            let made = results.first?.savedFiles.first?.pathExtension.uppercased() ?? ""
+            let expected = choice.title == "JPEG" ? "JPG" : choice.title
+            check(made == expected.uppercased(),
+                  "\(input.pathExtension) → \(choice.title) (\(results.first.map { "\($0.outcome)" } ?? "nothing"))")
+        }
+    }
+
+    // Several pages become a folder of pictures.
+    let batch = try Engine.batch(for: [long])
+    let out = saved(await Engine.run(Engine.formatChoices(for: batch)[0], on: batch))
+    check(out?.lastPathComponent == "long" && (try? FileManager.default.contentsOfDirectory(atPath: out!.path))?.count == 3,
+          "3 page PDF → folder of 3 pictures")
+    // A mixed pile still offers types that some of the files need.
+    let jpeg = folder.appendingPathComponent("a.jpg")
+    makeImage(jpeg, type: .jpeg, width: 100, height: 100)
+    let two = try Engine.batch(for: [jpeg, photo])
+    check(Engine.formatChoices(for: two).map(\.title).contains("JPEG"), "mixed photo types still offer JPEG")
+}

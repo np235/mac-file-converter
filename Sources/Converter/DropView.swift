@@ -15,8 +15,10 @@ struct DropView: View {
             Button(action: model.chooseFiles) {
                 VStack(spacing: 14) {
                     Image(systemName: "square.and.arrow.down")
-                        .font(.system(size: 64, weight: .light))
-                        .foregroundStyle(isTargeted ? Color.accentColor : Color.secondary)
+                        .font(.system(size: 52, weight: .light))
+                        .foregroundStyle(Color.brand)
+                        .frame(width: 124, height: 124)
+                        .glassCard(62, active: isTargeted)
                         .accessibilityHidden(true)
                     Text("Drop a file here")
                         .appFont(.huge)
@@ -25,18 +27,16 @@ struct DropView: View {
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(
-                    RoundedRectangle(cornerRadius: 20)
-                        .fill(Color.accentColor.opacity(isTargeted ? 0.12 : 0.03))
-                )
+                .glassCard(24, active: isTargeted, edge: false)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 20)
-                        .strokeBorder(isTargeted ? Color.accentColor : Color.secondary.opacity(0.5),
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .strokeBorder(Color.brand.opacity(isTargeted ? 1 : 0.5),
                                       style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
                 )
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .withoutFocusRing()
 
             if showAddressField {
                 HStack {
@@ -51,14 +51,15 @@ struct DropView: View {
                 .controlSize(.large)
             } else {
                 HStack {
-                    Button("Save a web page as a PDF", action: revealAddressField)
-                        .buttonStyle(.link)
+                    Button(action: revealAddressField) {
+                        Label("Save a web page as a PDF", systemImage: "globe")
+                    }
                     Spacer()
                     Button(action: model.showHistory) {
                         Label("Recent", systemImage: "clock.arrow.circlepath")
                     }
-                    .buttonStyle(.link)
                 }
+                .buttonStyle(PillButtonStyle())
             }
         }
     }

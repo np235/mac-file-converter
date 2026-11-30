@@ -18,7 +18,7 @@ struct PickView: View {
                             HStack(spacing: 14) {
                                 Image(systemName: batch.kind.symbol)
                                     .font(.system(size: 28))
-                                    .foregroundStyle(Color.accentColor)
+                                    .foregroundStyle(Color.brand)
                                     .frame(width: 44)
                                     .accessibilityHidden(true)
                                 Text(batch.kind.title(count: batch.urls.count).capitalizedFirst)
@@ -27,8 +27,7 @@ struct PickView: View {
                                 Image(systemName: "chevron.right").foregroundStyle(.secondary)
                             }
                             .padding(18)
-                            .background(Color.accentColor.opacity(0.07),
-                                        in: RoundedRectangle(cornerRadius: 12))
+                            .glassCard(14)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)

@@ -127,16 +127,16 @@ struct EditorView: View {
         Group {
             if cropping {
                 Rectangle()
-                    .fill(Color.accentColor.opacity(0.15))
-                    .overlay(Rectangle().strokeBorder(Color.accentColor, lineWidth: 2))
+                    .fill(Color.brand.opacity(0.15))
+                    .overlay(Rectangle().strokeBorder(Color.brand, lineWidth: 2))
             } else if style == .blur {
                 Rectangle()
                     .fill(.ultraThinMaterial)
-                    .overlay(Rectangle().strokeBorder(Color.accentColor, lineWidth: 1))
+                    .overlay(Rectangle().strokeBorder(Color.brand, lineWidth: 1))
             } else {
                 Rectangle()
                     .fill(Color.black.opacity(0.85))
-                    .overlay(Rectangle().strokeBorder(Color.accentColor, lineWidth: 1))
+                    .overlay(Rectangle().strokeBorder(Color.brand, lineWidth: 1))
             }
         }
         .frame(width: frame.width, height: frame.height)

@@ -1,19 +1,46 @@
 import AppKit
 
-/// One choice on the wheel.
+/// One file type on the wheel.
 struct WheelSlice {
     let title: String
-    let symbol: String
     /// Predicts the size of the result, if that makes sense.
     var estimate: (() async -> String?)?
     let run: ([URL]) -> Void
 }
 
-/// The ring of choices. Accepts drops, clicks and arrow keys.
+/// The ring of file types. Accepts drops, clicks and arrow keys.
 final class WheelView: NSView {
-    static let side: CGFloat = 460
-    private let inner: CGFloat = 80
-    private let outer: CGFloat = 216
+    static let side: CGFloat = 380
+    private static let inner: CGFloat = 74
+    private static let outer: CGFloat = 176
+    /// The round middle, with a clear gap between it and the ring.
+    private static let hub: CGFloat = 66
+    private var inner: CGFloat { Self.inner }
+    private var outer: CGFloat { Self.outer }
+
+    /// Frosted glass in the shape of the ring and its middle.
+    static func glass() -> NSVisualEffectView {
+        let frame = NSRect(x: 0, y: 0, width: side, height: side)
+        let glass = NSVisualEffectView(frame: frame)
+        glass.material = .hudWindow
+        glass.blendingMode = .behindWindow
+        glass.state = .active
+        glass.maskImage = NSImage(size: frame.size, flipped: false) { _ in
+            let centre = CGPoint(x: side / 2, y: side / 2)
+            func circle(_ radius: CGFloat) -> NSBezierPath {
+                NSBezierPath(ovalIn: NSRect(x: centre.x - radius, y: centre.y - radius,
+                                            width: radius * 2, height: radius * 2))
+            }
+            let ring = circle(outer)
+            ring.append(circle(inner))
+            ring.windingRule = .evenOdd
+            NSColor.black.setFill()
+            ring.fill()
+            circle(hub).fill()
+            return true
+        }
+        return glass
+    }
 
     private var slices: [WheelSlice] = []
     private var heading = ""
@@ -88,51 +115,50 @@ final class WheelView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         context.clear(bounds)
-
-        // A soft disc so text is readable over anything.
-        context.saveGState()
-        context.setShadow(offset: CGSize(width: 0, height: -4), blur: 14,
-                          color: NSColor.black.withAlphaComponent(0.35).cgColor)
-        NSColor.windowBackgroundColor.withAlphaComponent(0.9).setFill()
-        circle(outer + 6).fill()
-        context.restoreGState()
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        // A thin wash over the glass keeps words readable on busy backgrounds.
+        let wash = dark ? NSColor.black.withAlphaComponent(0.16) : NSColor.white.withAlphaComponent(0.28)
+        let line = NSColor.white.withAlphaComponent(dark ? 0.16 : 0.6)
 
         for (index, slice) in slices.enumerated() {
             let middle = .pi / 2 - CGFloat(index) * step
-            let gap: CGFloat = slices.count > 1 ? 0.014 : 0
+            let from = (middle + step / 2) * 180 / .pi
+            let to = (middle - step / 2) * 180 / .pi
             let path = NSBezierPath()
-            let from = (middle + step / 2 - gap) * 180 / .pi
-            let to = (middle - step / 2 + gap) * 180 / .pi
             path.appendArc(withCenter: centre, radius: outer, startAngle: from, endAngle: to, clockwise: true)
             path.appendArc(withCenter: centre, radius: inner, startAngle: to, endAngle: from, clockwise: false)
             path.close()
             let chosen = index == selected
-            (chosen ? NSColor.controlAccentColor : NSColor.labelColor.withAlphaComponent(0.07)).setFill()
-            path.fill()
+            if chosen {
+                NSGradient(starting: NSColor.brand.withAlphaComponent(0.95),
+                           ending: NSColor.brand.withAlphaComponent(0.7))?.draw(in: path, angle: -90)
+            } else {
+                wash.setFill()
+                path.fill()
+            }
+            line.setStroke()
+            path.lineWidth = 1
+            path.stroke()
 
-            let colour: NSColor = chosen ? .white : .labelColor
             let radius = (inner + outer) / 2
             let spot = CGPoint(x: centre.x + radius * cos(middle), y: centre.y + radius * sin(middle))
-            let configuration = NSImage.SymbolConfiguration(pointSize: 22, weight: .regular)
-                .applying(.init(paletteColors: [chosen ? .white : .controlAccentColor]))
-            if let icon = NSImage(systemSymbolName: slice.symbol, accessibilityDescription: nil)?
-                .withSymbolConfiguration(configuration) {
-                icon.draw(in: NSRect(x: spot.x - icon.size.width / 2, y: spot.y + 6,
-                                     width: icon.size.width, height: icon.size.height))
-            }
-            let width: CGFloat = slices.count > 6 ? 92 : 112
-            write(slice.title, size: 12, weight: .semibold, colour: colour,
-                  in: NSRect(x: spot.x - width / 2, y: spot.y - 30, width: width, height: 32))
+            write(slice.title, size: 17, weight: .bold, colour: chosen ? .white : .labelColor,
+                  in: NSRect(x: spot.x - 40, y: spot.y - 14, width: 80, height: 28))
         }
 
-        NSColor.windowBackgroundColor.setFill()
-        circle(inner - 6).fill()
-        let title = selected.map { slices[$0].title } ?? heading
+        let middle = circle(Self.hub - 0.5)
+        wash.setFill()
+        middle.fill()
+        (selected == nil ? line : NSColor.brand).setStroke()
+        middle.lineWidth = selected == nil ? 1 : 2
+        middle.stroke()
+
+        let title = selected.map { "To \(slices[$0].title)" } ?? heading
         write(title, size: 13, weight: .semibold, colour: .labelColor,
-              in: NSRect(x: centre.x - 62, y: centre.y - 4, width: 124, height: 40))
+              in: NSRect(x: centre.x - 56, y: centre.y - 6, width: 112, height: 36))
         let detail = selected.flatMap { estimates[$0] } ?? "Esc to close"
         write(detail, size: 11, weight: .regular, colour: .secondaryLabelColor,
-              in: NSRect(x: centre.x - 60, y: centre.y - 36, width: 120, height: 28))
+              in: NSRect(x: centre.x - 54, y: centre.y - 34, width: 108, height: 26))
     }
 
     private func circle(_ radius: CGFloat) -> NSBezierPath {
