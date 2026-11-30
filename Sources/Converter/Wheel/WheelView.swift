@@ -5,7 +5,7 @@ struct WheelSlice {
     let title: String
     /// Only for choices that aren't a file type.
     var symbol: String?
-    /// The likeliest choice for these files. Shown in a lighter blue.
+    /// The likeliest choice for these files. Its highlight is a lighter blue.
     var isSuggested = false
     /// Predicts the size of the result, if that makes sense.
     var estimate: (() async -> String?)?
@@ -66,6 +66,8 @@ final class WheelView: NSView {
     private var low = Spring(stiffness: 260, bounce: 0.85)
     private var high = Spring(stiffness: 260, bounce: 0.85)
     private var strength = Spring(stiffness: 320)
+    /// 0 is the ordinary blue, 1 the lighter blue of the suggested choice.
+    private var lightness = Spring(stiffness: 280)
     /// The highlight swells toward the pointer.
     private var swell = Spring(stiffness: 240, bounce: 0.65)
     /// A soft light that trails the pointer.
@@ -98,6 +100,7 @@ final class WheelView: NSView {
         pointer = nil
         strength.snap(to: 0)
         glow.snap(to: 0)
+        lightness.snap(to: 0)
         swell.snap(to: 0)
         words.snap(to: 1)
         needsDisplay = true
@@ -166,7 +169,9 @@ final class WheelView: NSView {
             // Appears as a drop that spreads out.
             low.snap(to: goal - step * 0.12)
             high.snap(to: goal + step * 0.12)
+            lightness.snap(to: slices[selected].isSuggested ? 1 : 0)
         }
+        lightness.target = slices[selected].isSuggested ? 1 : 0
         let forward = goal >= now
         low.stiffness = forward ? 190 : 430
         high.stiffness = forward ? 430 : 190
@@ -198,7 +203,7 @@ final class WheelView: NSView {
     }
 
     private var springs: [ReferenceWritableKeyPath<WheelView, Spring>] {
-        [\.low, \.high, \.strength, \.swell, \.glowX, \.glowY, \.glow, \.words]
+        [\.low, \.high, \.strength, \.lightness, \.swell, \.glowX, \.glowY, \.glow, \.words]
     }
 
     /// Where the highlight is now, for tests.
@@ -274,7 +279,6 @@ final class WheelView: NSView {
             lines.stroke()
         }
 
-        drawSuggestion()
         drawHighlight(context)
 
         for (index, slice) in slices.enumerated() {
@@ -354,6 +358,7 @@ final class WheelView: NSView {
     }
 
     /// The two blues: the ordinary one, and a lighter one for the suggested choice.
+    // Nothing marks the suggested choice until the pointer is on it.
     private static let blue = NSColor(srgbRed: 0.0, green: 0.40, blue: 0.90, alpha: 1)
     private static let lightBlue = NSColor(srgbRed: 0.34, green: 0.72, blue: 1.0, alpha: 1)
     private static let corner: CGFloat = 11
@@ -387,7 +392,7 @@ final class WheelView: NSView {
         return path
     }
 
-    /// Fills and rounds a drop in one go, so see-through colour doesn't double up.
+    /// Fills and rounds a drop in one go, so a fading drop doesn't double up.
     private func paint(_ path: NSBezierPath, _ colour: NSColor, alpha: CGFloat) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         context.saveGState()
@@ -401,27 +406,12 @@ final class WheelView: NSView {
         context.restoreGState()
     }
 
-    private var suggested: Int? { slices.firstIndex { $0.isSuggested } }
-
-    /// A faint light blue on the suggested choice, so it stands out before any hovering.
-    private func drawSuggestion() {
-        guard let suggested else { return }
-        let at = first + CGFloat(suggested) * step
-        paint(drop(from: at - step / 2, to: at + step / 2), Self.lightBlue,
-              alpha: 0.38 * (1 - coverage(suggested)))
-    }
-
     /// The rounded blue drop that slides between the choices. It is the same blue
-    /// all round the wheel, and turns lighter as it reaches the suggested choice.
+    /// all round the wheel, and turns lighter only while on the suggested choice.
     private func drawHighlight(_ context: CGContext) {
         let shown = max(0, min(1, strength.value))
         guard shown > 0.01, !slices.isEmpty else { return }
-        var nearness: CGFloat = 0
-        if let suggested {
-            let at = first + CGFloat(suggested) * step
-            nearness = 1 - abs(turn(from: (low.value + high.value) / 2, to: at)) / step
-        }
-        let colour = mix(Self.blue, Self.lightBlue, nearness)
+        let colour = mix(Self.blue, Self.lightBlue, lightness.value)
         context.saveGState()
         context.setShadow(offset: .zero, blur: 16, color: colour.withAlphaComponent(0.75).cgColor)
         paint(drop(from: low.value, to: high.value, swelling: swell.value), colour, alpha: shown)

@@ -58,7 +58,7 @@ Extra, from the window:
 | Text and documents | PDF, DOCX, TXT, RTF, HTML, EPUB, MD |
 | Web pages | PDF, TXT |
 
-**Suggested type** (light blue before you hover, and the blue turns lighter on it):
+**Suggested type** (the highlight is a lighter blue when you hover over it):
 
 | You drag | Suggested |
 |---|---|
