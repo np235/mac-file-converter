@@ -2,6 +2,22 @@ import Foundation
 
 extension Engine {
 
+    /// The type these files are most likely to be turned into, for the wheel to point out.
+    public static func suggestedFormat(for batch: Batch) -> Goal? {
+        // Best first. A file's own type isn't a choice, so the next one is used.
+        let preferred: [String]
+        switch batch.kind {
+        case .image: preferred = ["JPEG", "PDF"]       // opens anywhere; a JPEG is sent as a PDF
+        case .pdf: preferred = ["JPEG"]                // a picture of the page
+        case .video: preferred = ["MP4", "MP3", "M4A"] // plays anywhere; from an MP4, the sound
+        case .audio: preferred = ["MP3", "M4A", "WAV"]
+        case .text, .document: preferred = ["PDF", "DOCX", "TXT"]
+        case .webPage: preferred = ["PDF"]
+        }
+        let choices = formatChoices(for: batch)
+        return preferred.lazy.compactMap { title in choices.first { $0.title == title } }.first
+    }
+
     /// Plain "turn it into this file type" choices, titled by the type. Used by the wheel.
     /// A type every file already has is left out.
     public static func formatChoices(for batch: Batch) -> [Goal] {

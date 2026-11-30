@@ -5,6 +5,8 @@ struct WheelSlice {
     let title: String
     /// Only for choices that aren't a file type.
     var symbol: String?
+    /// The likeliest choice for these files. Shown in a lighter blue.
+    var isSuggested = false
     /// Predicts the size of the result, if that makes sense.
     var estimate: (() async -> String?)?
     let run: ([URL]) -> Void
@@ -129,7 +131,7 @@ final class WheelView: NSView {
         guessing?.cancel()
         guard let index else { return }
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
-            .announcement: slices[index].title, .priority: NSAccessibilityPriorityLevel.high.rawValue,
+            .announcement: slices[index].title + (slices[index].isSuggested ? ", suggested" : ""), .priority: NSAccessibilityPriorityLevel.high.rawValue,
         ])
         guard estimates[index] == nil, let estimate = slices[index].estimate else { return }
         guessing = Task { @MainActor [weak self] in
@@ -272,6 +274,7 @@ final class WheelView: NSView {
             lines.stroke()
         }
 
+        drawSuggestion()
         drawHighlight(context)
 
         for (index, slice) in slices.enumerated() {
@@ -350,21 +353,25 @@ final class WheelView: NSView {
         context.restoreGState()
     }
 
-    /// The rounded blue drop that slides between the choices.
-    private func drawHighlight(_ context: CGContext) {
-        let shown = max(0, min(1, strength.value))
-        guard shown > 0.01, !slices.isEmpty else { return }
-        let corner: CGFloat = 11
+    /// The two blues: the ordinary one, and a lighter one for the suggested choice.
+    private static let blue = NSColor(srgbRed: 0.0, green: 0.40, blue: 0.90, alpha: 1)
+    private static let lightBlue = NSColor(srgbRed: 0.34, green: 0.72, blue: 1.0, alpha: 1)
+    private static let corner: CGFloat = 11
+
+    /// A slice-shaped drop. Angles are clockwise from the top. Stroke it with a
+    /// round line twice the corner size wide to round it off.
+    private func drop(from start: CGFloat, to end: CGFloat, swelling: CGFloat = 0) -> NSBezierPath {
+        let corner = Self.corner
         let near = inner + 3 + corner
-        let far = min(outer - 3 - corner, outer - 7 - corner + swell.value)
+        let far = min(outer - 3 - corner, outer - 7 - corner + swelling)
         let path: NSBezierPath
         if slices.count == 1 {
             path = circle(far)
             path.append(circle(near))
             path.windingRule = .evenOdd
         } else {
-            let at = .pi / 2 - (low.value + high.value) / 2
-            let half = max(0, high.value - low.value) / 2
+            let at = .pi / 2 - (start + end) / 2
+            let half = max(0, end - start) / 2
             // Narrower in angle further in, so the gaps between slices stay even.
             let wide = max(0.002, half - (corner + 3) / far)
             let narrow = max(0.001, half - (corner + 3) / near)
@@ -377,20 +384,47 @@ final class WheelView: NSView {
         }
         path.lineWidth = corner * 2
         path.lineJoinStyle = .round
+        return path
+    }
 
+    /// Fills and rounds a drop in one go, so see-through colour doesn't double up.
+    private func paint(_ path: NSBezierPath, _ colour: NSColor, alpha: CGFloat) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
         context.saveGState()
-        context.setAlpha(shown)
-        context.setShadow(offset: .zero, blur: 16, color: NSColor.brand.withAlphaComponent(0.75).cgColor)
+        context.setAlpha(alpha)
         context.beginTransparencyLayer(auxiliaryInfo: nil)
-        NSColor.brand.setFill()
-        NSColor.brand.setStroke()
+        colour.setFill()
+        colour.setStroke()
         path.fill()
         path.stroke()
-        // A sheen across the top, painted only where the blue already is.
-        context.setBlendMode(.sourceAtop)
-        NSGradient(colors: [NSColor.white.withAlphaComponent(0.34), NSColor.white.withAlphaComponent(0.04),
-                            NSColor.black.withAlphaComponent(0.10)])?.draw(in: bounds, angle: -90)
         context.endTransparencyLayer()
+        context.restoreGState()
+    }
+
+    private var suggested: Int? { slices.firstIndex { $0.isSuggested } }
+
+    /// A faint light blue on the suggested choice, so it stands out before any hovering.
+    private func drawSuggestion() {
+        guard let suggested else { return }
+        let at = first + CGFloat(suggested) * step
+        paint(drop(from: at - step / 2, to: at + step / 2), Self.lightBlue,
+              alpha: 0.38 * (1 - coverage(suggested)))
+    }
+
+    /// The rounded blue drop that slides between the choices. It is the same blue
+    /// all round the wheel, and turns lighter as it reaches the suggested choice.
+    private func drawHighlight(_ context: CGContext) {
+        let shown = max(0, min(1, strength.value))
+        guard shown > 0.01, !slices.isEmpty else { return }
+        var nearness: CGFloat = 0
+        if let suggested {
+            let at = first + CGFloat(suggested) * step
+            nearness = 1 - abs(turn(from: (low.value + high.value) / 2, to: at)) / step
+        }
+        let colour = mix(Self.blue, Self.lightBlue, nearness)
+        context.saveGState()
+        context.setShadow(offset: .zero, blur: 16, color: colour.withAlphaComponent(0.75).cgColor)
+        paint(drop(from: low.value, to: high.value, swelling: swell.value), colour, alpha: shown)
         context.restoreGState()
     }
 

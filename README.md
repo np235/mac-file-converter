@@ -58,6 +58,18 @@ Extra, from the window:
 | Text and documents | PDF, DOCX, TXT, RTF, HTML, EPUB, MD |
 | Web pages | PDF, TXT |
 
+**Suggested type** (light blue before you hover, and the blue turns lighter on it):
+
+| You drag | Suggested |
+|---|---|
+| Photos | JPEG, or PDF if they are already JPEG |
+| PDFs | JPEG |
+| Videos | MP4, or MP3 if already MP4 |
+| Sound | MP3, or M4A if already MP3 |
+| Text, documents, web pages | PDF |
+
+Change these in `Engine.suggestedFormat`.
+
 Mixed files only get **Open app**. The file's own type is left out. Everything else (shrink, safe to share, crop,
 recipes) is in the app. Change the key in Settings, Wheel.
 

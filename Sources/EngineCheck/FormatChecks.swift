@@ -36,6 +36,20 @@ func formatChecks(_ folder: URL) async throws {
         }
     }
 
+    // The suggested type depends on what is dragged.
+    let suggestions: [(FileKind, [String], String)] = [
+        (.image, ["a.heic"], "JPEG"), (.image, ["a.png"], "JPEG"), (.image, ["a.jpg", "b.jpeg"], "PDF"),
+        (.image, ["a.jpg", "b.png"], "JPEG"), (.pdf, ["a.pdf"], "JPEG"), (.video, ["a.mov"], "MP4"),
+        (.video, ["a.mkv"], "MP4"), (.video, ["a.mp4"], ExternalTool.ffmpeg.isInstalled ? "MP3" : "M4A"),
+        (.audio, ["a.wav"], ExternalTool.ffmpeg.isInstalled ? "MP3" : "M4A"), (.audio, ["a.mp3"], "M4A"),
+        (.text, ["a.md"], "PDF"), (.document, ["a.docx"], "PDF"), (.webPage, ["a.html"], "PDF"),
+    ]
+    for (kind, names, expected) in suggestions {
+        let sample = Batch(kind: kind, urls: names.map { folder.appendingPathComponent($0) })
+        let found = Engine.suggestedFormat(for: sample)?.title
+        check(found == expected, "\(names.joined(separator: " + ")) suggests \(expected) (\(found ?? "nothing"))")
+    }
+
     // Several pages become a folder of pictures.
     let batch = try Engine.batch(for: [long])
     let out = saved(await Engine.run(Engine.formatChoices(for: batch)[0], on: batch))

@@ -153,7 +153,12 @@ final class WheelController {
         guard let batches = try? Engine.batches(for: urls) else { return ([open], "Can't convert these") }
         guard batches.count == 1, let batch = batches.first else { return ([open], "Mixed files") }
 
-        let slices = Engine.formatChoices(for: batch).map { goal in slice(goal, batch) }
+        let suggested = Engine.suggestedFormat(for: batch)?.id
+        let slices = Engine.formatChoices(for: batch).map { goal in
+            var choice = slice(goal, batch)
+            choice.isSuggested = goal.id == suggested
+            return choice
+        }
         return (slices + [open], batch.kind.title(count: batch.urls.count).capitalizedFirst)
     }
 
