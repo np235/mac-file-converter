@@ -8,7 +8,7 @@ struct WorkingView: View {
 
     private var message: String {
         if model.isStopping { return "Stopping…" }
-        return total > 1 ? "Working on file \(current + 1) of \(total)…" : "Working…"
+        return total > 1 ? "Working… \(current + 1) of \(total)" : "Working…"
     }
 
     var body: some View {
@@ -21,7 +21,7 @@ struct WorkingView: View {
                     .controlSize(.large)
             }
             Text(message)
-                .font(.title2)
+                .appFont(.title, weight: .regular)
             Button("Cancel", action: model.stop)
                 .keyboardShortcut(.cancelAction)
                 .controlSize(.large)
@@ -33,48 +33,92 @@ struct WorkingView: View {
 
 struct DoneView: View {
     @EnvironmentObject private var model: AppModel
-    let results: [FileResult]
-    let stopped: Bool
+    let report: Report
 
-    private var savedCount: Int {
-        results.filter { if case .saved = $0.outcome { return true } else { return false } }.count
-    }
+    @State private var password = ""
+    @State private var undone = false
+
+    private var results: [FileResult] { report.results }
+    private var saved: [URL] { results.flatMap(\.savedFiles) }
 
     private var failedCount: Int {
         results.filter { if case .failed = $0.outcome { return true } else { return false } }.count
     }
 
+    private var lockedMessage: String? {
+        for result in results {
+            if case .needsPassword(let message) = result.outcome { return message }
+        }
+        return nil
+    }
+
     private var title: String {
-        if stopped {
-            return savedCount == 1 ? "Stopped after 1 new file" : "Stopped after \(savedCount) new files"
+        if undone { return "Undone" }
+        if lockedMessage != nil && saved.isEmpty { return "Password needed" }
+        if report.stopped {
+            return saved.count == 1 ? "Stopped after 1 new file" : "Stopped after \(saved.count) new files"
         }
-        if savedCount == 0 {
-            return failedCount > 0 ? "That didn't work" : "Nothing to change"
-        }
+        if saved.isEmpty { return failedCount > 0 ? "That didn't work" : "Nothing to change" }
         if failedCount > 0 { return "Done, with some problems" }
-        return savedCount == 1 ? "Done!" : "Done! \(savedCount) new files"
+        if report.isRename { return saved.count == 1 ? "Renamed!" : "Renamed \(saved.count) files" }
+        return saved.count == 1 ? "Done!" : "Done! \(saved.count) new files"
+    }
+
+    private var symbol: (String, Color) {
+        if undone { return ("arrow.uturn.backward.circle.fill", .secondary) }
+        if lockedMessage != nil { return ("lock.circle.fill", .orange) }
+        if failedCount > 0 { return ("exclamationmark.circle.fill", .orange) }
+        return ("checkmark.circle.fill", .green)
     }
 
     var body: some View {
         VStack(spacing: 16) {
-            Image(systemName: failedCount > 0 ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
+            Image(systemName: symbol.0)
                 .font(.system(size: 56))
-                .foregroundStyle(failedCount > 0 ? Color.orange : Color.green)
+                .foregroundStyle(symbol.1)
                 .accessibilityHidden(true)
             Text(title)
-                .font(.largeTitle.weight(.semibold))
+                .appFont(.huge)
+                .accessibilityAddTraits(.isHeader)
+
+            if let lockedMessage, report.goal != nil {
+                VStack(spacing: 10) {
+                    Text(lockedMessage)
+                        .appFont(.large)
+                        .multilineTextAlignment(.center)
+                    HStack {
+                        SecureField("Password", text: $password)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(maxWidth: 240)
+                            .onSubmit(unlock)
+                        Button("Carry on", action: unlock)
+                            .disabled(password.isEmpty)
+                    }
+                    .controlSize(.large)
+                }
+            }
 
             ScrollView {
                 VStack(spacing: 8) {
-                    ForEach(results) { ResultRow(result: $0) }
+                    if !undone {
+                        ForEach(results) { ResultRow(result: $0) }
+                    }
                 }
             }
 
             HStack(spacing: 12) {
-                if savedCount > 0 {
-                    Button("Show in folder") { model.showInFolder(results) }
+                if !saved.isEmpty && !undone {
+                    Button("Show in folder") { model.reveal(saved) }
                         .buttonStyle(.borderedProminent)
                         .keyboardShortcut(.defaultAction)
+                    Button("Undo") {
+                        // The newest history entry is the one just made.
+                        if let entry = model.history.entries.first {
+                            model.undo(entry)
+                            undone = true
+                        }
+                    }
+                    .help(report.isRename ? "Put the old names back" : "Move the new files to the Trash")
                 }
                 Button("Convert another", action: model.startOver)
                     .keyboardShortcut(.cancelAction)
@@ -82,44 +126,60 @@ struct DoneView: View {
             .controlSize(.large)
         }
     }
+
+    private func unlock() {
+        guard !password.isEmpty else { return }
+        model.retry(report, password: password)
+    }
 }
 
 struct ResultRow: View {
     let result: FileResult
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(name)
-                .font(.headline)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Text(detail)
-                .font(.callout)
-                .foregroundStyle(.secondary)
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                    .appFont(.strong)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(detail)
+                    .appFont(.small)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            if let file = result.savedFiles.first {
+                Button("Open") { NSWorkspace.shared.open(file) }
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
         .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+        // A finished file can be dragged straight into an email or folder.
+        .onDrag {
+            result.savedFiles.first.flatMap { NSItemProvider(contentsOf: $0) } ?? NSItemProvider()
+        }
     }
 
     private var name: String {
-        if case .saved(let url) = result.outcome { return url.lastPathComponent }
+        if let file = result.savedFiles.first { return file.lastPathComponent }
         return result.input.isFileURL ? result.input.lastPathComponent : result.input.absoluteString
     }
 
     private var detail: String {
         switch result.outcome {
-        case .saved(let url):
-            let new = format(OutputFile.size(of: url))
+        case .saved(let urls, let note):
+            let url = urls[0]
+            let new = formatBytes(OutputFile.size(of: url))
             let folder = url.deletingLastPathComponent().lastPathComponent
-            guard result.input.isFileURL else { return "\(new), saved in \(folder)" }
-            return "\(format(OutputFile.size(of: result.input))) → \(new), saved in \(folder)"
-        case .skipped(let reason), .failed(let reason):
+            var text = "\(new), saved in \(folder)"
+            if result.input.isFileURL && FileManager.default.fileExists(atPath: result.input.path) {
+                text = "\(formatBytes(OutputFile.size(of: result.input))) → \(text)"
+            }
+            if let note { text += "\n\(note)" }
+            return text
+        case .skipped(let reason), .failed(let reason), .needsPassword(let reason):
             return reason
         }
-    }
-
-    private func format(_ bytes: Int) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
     }
 }

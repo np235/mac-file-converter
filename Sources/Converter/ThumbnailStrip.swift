@@ -1,7 +1,7 @@
-import ImageIO
+import QuickLookThumbnailing
 import SwiftUI
 
-/// Small previews so it's obvious the right photos were picked.
+/// Small previews so it's obvious the right files were picked.
 struct ThumbnailStrip: View {
     let urls: [URL]
 
@@ -14,12 +14,12 @@ struct ThumbnailStrip: View {
             }
             if urls.count > limit {
                 Text("+\(urls.count - limit) more")
-                    .font(.title3)
+                    .appFont(.large)
                     .foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: urls.count == 1 ? 150 : 80)
+        .frame(height: urls.count == 1 ? 140 : 80)
     }
 }
 
@@ -31,7 +31,7 @@ private struct Thumbnail: View {
     var body: some View {
         Group {
             if let image {
-                Image(decorative: image, scale: 1)
+                Image(decorative: image, scale: 2)
                     .resizable()
                     .scaledToFit()
                     .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -41,20 +41,15 @@ private struct Thumbnail: View {
                     .aspectRatio(1, contentMode: .fit)
             }
         }
+        .accessibilityElement()
         .accessibilityLabel(url.lastPathComponent)
+        .help(url.lastPathComponent)
         .task(id: url) {
-            // Reading the file happens off the main thread.
-            image = await Task.detached { Self.load(url) }.value
+            // Works for photos, PDFs, videos and documents alike.
+            let request = QLThumbnailGenerator.Request(
+                fileAt: url, size: CGSize(width: 240, height: 160), scale: 2,
+                representationTypes: .all)
+            image = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).cgImage
         }
-    }
-
-    private nonisolated static func load(_ url: URL) -> CGImage? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 400,
-        ]
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
 }

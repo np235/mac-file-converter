@@ -7,52 +7,65 @@ struct ChooseView: View {
     let batch: Batch
 
     @State private var showMore = false
+    @State private var showOrder = false
 
     private var goals: [Goal] { Engine.goals(for: batch) }
 
     private var heading: String {
-        if batch.urls.count > 1 { return "\(batch.urls.count) files" }
+        if batch.urls.count > 1 { return batch.kind.title(count: batch.urls.count).capitalizedFirst }
         let url = batch.urls[0]
         return url.isFileURL ? url.lastPathComponent : (url.host ?? url.absoluteString)
     }
 
+    private var recipes: [Recipe] { model.settings.recipes.filter { $0.kind == batch.kind } }
+
     var body: some View {
         VStack(spacing: 16) {
-            HStack(spacing: 12) {
-                if batch.kind == .webPage {
-                    Image(systemName: "globe")
-                        .font(.system(size: 30))
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                }
-                Text(heading)
-                    .font(.title2.weight(.semibold))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer()
-                Button("Cancel", action: model.startOver)
-                    .keyboardShortcut(.cancelAction)
-                    .controlSize(.large)
-            }
+            ScreenHeader(title: heading, back: "Cancel", action: model.startOver)
 
-            if batch.kind == .image {
+            if batch.kind != .webPage {
                 ThumbnailStrip(urls: batch.urls)
+            }
+            if batch.urls.count > 1 {
+                Button("Change the order or remove some") { showOrder = true }
+                    .buttonStyle(.link)
             }
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     ForEach(MainAction.allCases, id: \.self) { action in
-                        section(action)
+                        section(action.rawValue, goals.filter { $0.isMain && $0.action == action })
                     }
 
-                    if batch.kind == .image {
+                    if !recipes.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            SectionTitle("My recipes")
+                            grid {
+                                ForEach(recipes) { recipe in
+                                    BigButton(title: recipe.name,
+                                              detail: "\(recipe.steps.count) steps in one go",
+                                              symbol: "wand.and.stars", estimate: nil) {
+                                        model.run(recipe, on: batch)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if batch.kind != .webPage {
                         Button(showMore ? "Fewer options" : "More options") {
                             showMore.toggle()
                         }
                         .buttonStyle(.link)
-
-                        if showMore {
-                            MoreOptionsView(batch: batch)
+                    }
+                    if showMore {
+                        presets
+                        ForEach(MainAction.allCases, id: \.self) { action in
+                            section(action == .tidy ? "More tidying up" : "More: \(action.rawValue.lowercased())",
+                                    goals.filter { !$0.isMain && $0.action == action })
+                        }
+                        if batch.kind == .image {
+                            ImageOptionsView(batch: batch)
                         }
                     }
                 }
@@ -60,28 +73,97 @@ struct ChooseView: View {
                 .padding(2)
             }
         }
+        .sheet(isPresented: $showOrder) {
+            OrderView(batch: batch).environmentObject(model)
+        }
     }
 
     @ViewBuilder
-    private func section(_ action: MainAction) -> some View {
-        let matching = goals.filter { $0.action == action }
-        if !matching.isEmpty {
+    private var presets: some View {
+        let list = Engine.presets(for: batch)
+        if !list.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Text(action.rawValue)
-                    .font(.headline)
-                    .foregroundStyle(.secondary)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 12)], spacing: 12) {
-                    ForEach(matching) { goal in
-                        GoalButton(goal: goal) { model.run(goal, on: batch) }
+                SectionTitle("Ready for")
+                HStack {
+                    ForEach(list, id: \.name) { preset in
+                        Button(preset.name) { model.select(preset.goal, on: batch) }
+                            .controlSize(.large)
+                            .help(preset.goal.detail)
                     }
                 }
             }
         }
     }
+
+    @ViewBuilder
+    private func section(_ title: String, _ matching: [Goal]) -> some View {
+        if !matching.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                SectionTitle(title)
+                grid {
+                    ForEach(matching) { goal in
+                        GoalButton(goal: goal, batch: batch)
+                    }
+                }
+            }
+        }
+    }
+
+    private func grid<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 12)], spacing: 12, content: content)
+    }
 }
 
+struct SectionTitle: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .appFont(.strong)
+            .foregroundStyle(.secondary)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A button for one goal. Hovering predicts the new size.
 struct GoalButton: View {
+    @EnvironmentObject private var model: AppModel
     let goal: Goal
+    let batch: Batch
+
+    @State private var estimate: String?
+    @State private var guessing: Task<Void, Never>?
+
+    var body: some View {
+        BigButton(title: goal.title, detail: goal.detail, symbol: goal.symbol, estimate: estimate) {
+            guessing?.cancel()
+            model.select(goal, on: batch)
+        }
+        .onHover { inside in
+            guard inside else {
+                guessing?.cancel()
+                return
+            }
+            guard estimate == nil else { return }
+            guessing = Task {
+                // Waits for the pointer to settle before doing any work.
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                guard !Task.isCancelled,
+                      let bytes = await Engine.estimatedSize(goal, on: batch),
+                      !Task.isCancelled else { return }
+                estimate = "About \(formatBytes(bytes))"
+            }
+        }
+        .onDisappear { guessing?.cancel() }
+    }
+}
+
+struct BigButton: View {
+    let title: String
+    let detail: String
+    let symbol: String
+    let estimate: String?
     let action: () -> Void
 
     @State private var hovering = false
@@ -89,18 +171,26 @@ struct GoalButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: goal.symbol)
-                    .font(.system(size: 26))
+                Image(systemName: symbol)
+                    .font(.system(size: 24))
                     .foregroundStyle(Color.accentColor)
                     .frame(width: 36)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(goal.title)
-                        .font(.title3.weight(.semibold))
-                    Text(goal.detail)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                    Text(title)
+                        .appFont(.large, weight: .semibold)
+                    if !detail.isEmpty {
+                        Text(detail)
+                            .appFont(.small)
+                            .foregroundStyle(.secondary)
+                    }
+                    if let estimate {
+                        Text(estimate)
+                            .appFont(.small, weight: .semibold)
+                            .foregroundStyle(Color.accentColor)
+                    }
                 }
+                .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
             }
             .padding(14)
@@ -116,43 +206,54 @@ struct GoalButton: View {
     }
 }
 
-/// Advanced choices for people who know which format they want.
-struct MoreOptionsView: View {
+/// Reorder or remove files before joining them.
+struct OrderView: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
     let batch: Batch
 
-    @State private var format = OutputFormat.jpeg
-    @State private var quality = 0.85
-    @State private var maxSize = 0   // 0 keeps the original size
+    @State private var urls: [URL] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Picker("Format", selection: $format) {
-                ForEach(OutputFormat.allCases) { Text($0.displayName).tag($0) }
-            }
-            Picker("Longest side", selection: $maxSize) {
-                Text("Keep original").tag(0)
-                ForEach([3840, 2048, 1280, 640], id: \.self) { Text("\($0) pixels").tag($0) }
-            }
-            if format.isLossy {
-                HStack {
-                    Slider(value: $quality, in: 0.1...1) { Text("Quality") }
-                    Text("\(Int((quality * 100).rounded()))%")
-                        .monospacedDigit()
-                        .frame(width: 44, alignment: .trailing)
+            Text("Drag to change the order")
+                .appFont(.heading)
+            List {
+                ForEach(urls, id: \.self) { url in
+                    HStack {
+                        Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
+                        Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        Button {
+                            urls.removeAll { $0 == url }
+                        } label: {
+                            Image(systemName: "minus.circle")
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(urls.count == 1)
+                        .accessibilityLabel("Remove \(url.lastPathComponent)")
+                    }
+                    .appFont(.body)
+                    .accessibilityElement(children: .contain)
                 }
+                .onMove { urls.move(fromOffsets: $0, toOffset: $1) }
             }
-            Button("Convert") {
-                let goal = Goal(
-                    id: "custom", action: .convert, title: "Convert", detail: "",
-                    symbol: "slider.horizontal.3",
-                    settings: ConversionSettings(format: format, quality: quality,
-                                                 maxPixelSize: maxSize == 0 ? nil : maxSize))
-                model.run(goal, on: batch)
+            HStack {
+                Button("Sort by name") {
+                    urls.sort { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+                }
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Done") {
+                    dismiss()
+                    model.screen = .choose(Batch(kind: batch.kind, urls: urls))
+                }
+                .keyboardShortcut(.defaultAction)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
         }
-        .frame(maxWidth: 360)
+        .padding(20)
+        .frame(width: 440, height: 420)
+        .onAppear { urls = batch.urls }
     }
 }

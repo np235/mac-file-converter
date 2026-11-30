@@ -17,10 +17,11 @@ struct DropView: View {
                     Image(systemName: "square.and.arrow.down")
                         .font(.system(size: 64, weight: .light))
                         .foregroundStyle(isTargeted ? Color.accentColor : Color.secondary)
+                        .accessibilityHidden(true)
                     Text("Drop a file here")
-                        .font(.largeTitle.weight(.semibold))
+                        .appFont(.huge)
                     Text("or click to choose one")
-                        .font(.title3)
+                        .appFont(.large)
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -49,8 +50,15 @@ struct DropView: View {
                 }
                 .controlSize(.large)
             } else {
-                Button("Save a web page as a PDF", action: revealAddressField)
+                HStack {
+                    Button("Save a web page as a PDF", action: revealAddressField)
+                        .buttonStyle(.link)
+                    Spacer()
+                    Button(action: model.showHistory) {
+                        Label("Recent", systemImage: "clock.arrow.circlepath")
+                    }
                     .buttonStyle(.link)
+                }
             }
         }
     }

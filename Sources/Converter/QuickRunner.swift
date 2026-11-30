@@ -1,0 +1,197 @@
+import AppKit
+import ConverterEngine
+import SwiftUI
+
+/// What the small corner notice is showing.
+@MainActor
+final class Notice: ObservableObject {
+    @Published var title = ""
+    @Published var detail = ""
+    @Published var working = false
+    @Published var files: [URL] = []
+    @Published var canUndo = false
+}
+
+/// Runs jobs started away from the main window (wheel and watched folders)
+/// and reports them in a small notice in the corner of the screen.
+@MainActor
+final class QuickRunner {
+    private let model: AppModel
+    private let notice = Notice()
+    private var panel: NSPanel?
+    private var job: Task<Void, Never>?
+    private var hiding: Task<Void, Never>?
+    private var queue: [@MainActor () async -> Void] = []
+
+    init(model: AppModel) {
+        self.model = model
+    }
+
+    func run(_ goal: Goal, on batch: Batch) {
+        enqueue(goal.title) {
+            let results = await Engine.run(goal, on: batch)
+            self.finish(goal.title, results,
+                        Report(results: results, batch: batch, goal: goal, options: RunOptions()))
+        }
+    }
+
+    func run(_ recipe: Recipe, on batch: Batch) {
+        enqueue(recipe.name) {
+            let results = await Engine.run(recipe, on: batch)
+            self.finish(recipe.name, results,
+                        Report(results: results, batch: batch, goal: nil, options: RunOptions()))
+        }
+    }
+
+    /// Jobs wait their turn, so two drops don't fight over the notice.
+    private func enqueue(_ title: String, _ work: @escaping @MainActor () async -> Void) {
+        queue.append { [weak self] in
+            self?.show(title: title, detail: "Working…", working: true)
+            await work()
+        }
+        guard job == nil else { return }
+        job = Task {
+            while !queue.isEmpty && !Task.isCancelled {
+                await queue.removeFirst()()
+            }
+            job = nil
+        }
+    }
+
+    private func cancel() {
+        queue = []
+        job?.cancel()
+        job = nil
+        close()
+    }
+
+    private func finish(_ title: String, _ results: [FileResult], _ report: Report) {
+        guard !Task.isCancelled, !results.isEmpty else { return }
+        model.history.record(title, results: results)
+        let saved = results.flatMap(\.savedFiles)
+        let locked = results.contains { if case .needsPassword = $0.outcome { return true } else { return false } }
+        if locked && !model.isBusy {
+            // The window can ask for the password.
+            close()
+            model.showWindow()
+            model.screen = .done(report)
+            return
+        }
+        self.report(title: title, results: results, saved: saved)
+    }
+
+    /// Shows how a job went.
+    func report(title: String, results: [FileResult], saved: [URL]) {
+        var detail: String
+        if saved.count == 1 {
+            detail = saved[0].lastPathComponent
+        } else if saved.count > 1 {
+            detail = "\(saved.count) new files"
+        } else {
+            detail = "Nothing to change"
+        }
+        for result in results {
+            switch result.outcome {
+            case .failed(let message), .needsPassword(let message): detail = message
+            case .skipped(let message) where saved.isEmpty: detail = message
+            case .saved(_, let note?): detail += "\n" + note
+            default: break
+            }
+        }
+        show(title: saved.isEmpty ? title : "Done: \(title)", detail: detail, files: saved,
+             canUndo: !saved.isEmpty)
+    }
+
+    func say(_ title: String, _ detail: String) {
+        show(title: title, detail: detail)
+    }
+
+    private func show(title: String, detail: String, working: Bool = false,
+                      files: [URL] = [], canUndo: Bool = false) {
+        notice.title = title
+        notice.detail = detail
+        notice.working = working
+        notice.files = files
+        notice.canUndo = canUndo
+
+        let panel = self.panel ?? makePanel()
+        self.panel = panel
+        if let area = NSScreen.main?.visibleFrame {
+            panel.setFrameOrigin(CGPoint(x: area.maxX - panel.frame.width - 16, y: area.maxY - panel.frame.height - 16))
+        }
+        panel.orderFrontRegardless()
+
+        hiding?.cancel()
+        guard !working else { return }
+        hiding = Task {
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            if !Task.isCancelled { close() }
+        }
+    }
+
+    private func close() {
+        hiding?.cancel()
+        panel?.orderOut(nil)
+    }
+
+    private func makePanel() -> NSPanel {
+        let view = NoticeView(notice: notice, show: { [weak self] in
+            self?.model.reveal(self?.notice.files ?? [])
+            self?.close()
+        }, undo: { [weak self] in
+            guard let self else { return }
+            if let entry = model.history.entries.first(where: { $0.made == self.notice.files }) {
+                model.undo(entry)
+                show(title: "Undone", detail: "The new files are in the Trash.")
+            }
+        }, cancel: { [weak self] in self?.cancel() }, close: { [weak self] in self?.close() })
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 340, height: 130),
+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.level = .floating
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.contentView = NSHostingView(rootView: view)
+        return panel
+    }
+}
+
+private struct NoticeView: View {
+    @ObservedObject var notice: Notice
+    let show: () -> Void
+    let undo: () -> Void
+    let cancel: () -> Void
+    let close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                if notice.working { ProgressView().controlSize(.small) }
+                Text(notice.title).appFont(.strong).lineLimit(1)
+                Spacer()
+                if !notice.working {
+                    Button(action: close) { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Close")
+                }
+            }
+            Text(notice.detail)
+                .appFont(.small)
+                .foregroundStyle(.secondary)
+                .lineLimit(3)
+            Spacer(minLength: 0)
+            HStack {
+                if notice.working { Button("Cancel", action: cancel) }
+                if !notice.files.isEmpty { Button("Show", action: show) }
+                if notice.canUndo { Button("Undo", action: undo) }
+            }
+        }
+        .padding(12)
+        .frame(width: 340, height: 130, alignment: .topLeading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.secondary.opacity(0.25)))
+    }
+}

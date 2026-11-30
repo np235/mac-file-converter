@@ -2,20 +2,48 @@ import AppKit
 import ConverterEngine
 import SwiftUI
 
+/// A finished (or stopped) piece of work, kept so it can be retried or undone.
+struct Report: Equatable {
+    var results: [FileResult]
+    let batch: Batch
+    let goal: Goal?
+    let options: RunOptions
+    var stopped = false
+    var isRename = false
+
+    static func == (a: Report, b: Report) -> Bool { a.results == b.results && a.stopped == b.stopped }
+}
+
 /// Which screen is showing, and the actions that move between them.
 @MainActor
 final class AppModel: ObservableObject {
 
     enum Screen: Equatable {
         case drop
+        /// More than one kind of file was dropped.
+        case pick([Batch])
         case choose(Batch)
+        /// A button needs a page range, size limit or password first.
+        case ask(Batch, Goal)
         case working(current: Int, total: Int)
-        case done([FileResult], stopped: Bool)
+        case done(Report)
+        case editor(Batch, Goal)
+        case rename(Batch)
+        case history
     }
 
     @Published var screen: Screen = .drop
     @Published var errorMessage: String?
     @Published private(set) var isStopping = false
+
+    let settings = AppSettings()
+    let history: History = {
+        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Converter", isDirectory: true)
+        return History(file: folder.appendingPathComponent("history.json"))
+    }()
+    /// Brings the main window forward.
+    var showWindow: () -> Void = {}
 
     private var job: Task<Void, Never>?
 
@@ -24,12 +52,15 @@ final class AppModel: ObservableObject {
         return false
     }
 
+    // MARK: - Opening
+
     /// Called for dropped, chosen and pasted items.
     @discardableResult
     func open(_ urls: [URL]) -> Bool {
         guard !isBusy else { return false }
         do {
-            screen = .choose(try Engine.batch(for: urls))
+            let batches = try Engine.batches(for: urls)
+            screen = batches.count == 1 ? .choose(batches[0]) : .pick(batches)
             errorMessage = nil
             return true
         } catch {
@@ -47,31 +78,102 @@ final class AppModel: ObservableObject {
     }
 
     func chooseFiles() {
+        showWindow()
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = false
-        panel.allowedContentTypes = Engine.openableTypes
+        panel.canChooseDirectories = true
+        panel.allowedContentTypes = Engine.openableTypes + [.folder]
         panel.prompt = "Choose"
         if panel.runModal() == .OK {
             open(panel.urls)
         }
     }
 
-    func run(_ goal: Goal, on batch: Batch) {
+    /// Opens whatever was copied: files, a web address, or a picture.
+    func openClipboard() {
+        showWindow()
+        let pasteboard = NSPasteboard.general
+        if let urls = pasteboard.readObjects(forClasses: [NSURL.self],
+                                             options: [.urlReadingFileURLsOnly: true]) as? [URL],
+           !urls.isEmpty {
+            open(urls)
+        } else if let text = pasteboard.string(forType: .string),
+                  text.lowercased().hasPrefix("http"), let url = try? Engine.webAddress(from: text) {
+            open([url])
+        } else if let image = NSImage(pasteboard: pasteboard),
+                  let tiff = image.tiffRepresentation,
+                  let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+            let folder = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0]
+            let stamp = DateFormatter()
+            stamp.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+            let file = folder.appendingPathComponent("Clipboard \(stamp.string(from: Date())).png")
+            do {
+                try png.write(to: file, options: .withoutOverwriting)
+                open([file])
+            } catch {
+                errorMessage = "The copied picture couldn't be saved to your Pictures folder."
+            }
+        } else {
+            errorMessage = "There's nothing on the clipboard I can convert. Copy a file, picture or web link first."
+        }
+    }
+
+    // MARK: - Running
+
+    /// A button was pressed.
+    func select(_ goal: Goal, on batch: Batch) {
+        errorMessage = nil
+        switch goal.interaction {
+        case .none: run(goal, on: batch)
+        case .rename: screen = .rename(batch)
+        case .redact, .crop: screen = .editor(batch, goal)
+        case .pageRange, .targetSize: screen = .ask(batch, goal)
+        }
+    }
+
+    func run(_ goal: Goal, on batch: Batch, options: RunOptions = RunOptions()) {
+        start(total: goal.operation.combinesAll ? 1 : batch.urls.count, batch: batch) { progress in
+            let results = await Engine.run(goal, on: batch, options: options, progress: progress)
+            return (results, Report(results: results, batch: batch, goal: goal, options: options), goal.title)
+        }
+    }
+
+    func run(_ recipe: Recipe, on batch: Batch) {
+        start(total: recipe.steps.count, batch: batch) { progress in
+            let results = await Engine.run(recipe, on: batch, progress: progress)
+            return (results, Report(results: results, batch: batch, goal: nil, options: RunOptions()),
+                    recipe.name)
+        }
+    }
+
+    private func start(total: Int, batch: Batch,
+                       work: @escaping @MainActor (@escaping (Int) -> Void) async -> ([FileResult], Report, String)) {
         guard !isBusy else { return }
-        let total = batch.urls.count
         screen = .working(current: 0, total: total)
         errorMessage = nil
         isStopping = false
         job = Task {
-            let results = await Engine.run(goal, on: batch) { index in
+            var (results, report, title) = await work { index in
                 self.screen = .working(current: index, total: total)
             }
+            history.record(title, results: results)
+            report.stopped = Task.isCancelled
             // Stopped before anything finished: go back to the buttons.
-            screen = results.isEmpty
-                ? .choose(batch)
-                : .done(results, stopped: results.count < total)
+            screen = results.isEmpty ? .choose(batch) : .done(report)
         }
+    }
+
+    /// Tries the locked files again with a password.
+    func retry(_ report: Report, password: String) {
+        guard let goal = report.goal else { return }
+        let locked = report.results.filter {
+            if case .needsPassword = $0.outcome { return true } else { return false }
+        }.map(\.input)
+        // Joining needs every file again.
+        let urls = goal.operation.combinesAll ? report.batch.urls : locked
+        var options = report.options
+        options.password = password
+        run(goal, on: Batch(kind: report.batch.kind, urls: urls), options: options)
     }
 
     /// Stops after the current photo. Files already saved are kept.
@@ -80,16 +182,43 @@ final class AppModel: ObservableObject {
         job?.cancel()
     }
 
+    func rename(_ suggestions: [NameSuggestion], batch: Batch) {
+        let results = Renamer.apply(suggestions)
+        history.record("Rename", results: results, isRename: true)
+        screen = .done(Report(results: results, batch: batch, goal: nil, options: RunOptions(),
+                              isRename: true))
+    }
+
+    func finishEditing(_ result: FileResult, batch: Batch, goal: Goal) {
+        history.record(goal.title, results: [result])
+        screen = .done(Report(results: [result], batch: batch, goal: nil, options: RunOptions()))
+    }
+
+    // MARK: - Moving around
+
     func startOver() {
+        guard !isBusy else { return }
         screen = .drop
         errorMessage = nil
     }
 
-    func showInFolder(_ results: [FileResult]) {
-        let saved = results.compactMap { result -> URL? in
-            if case .saved(let url) = result.outcome { return url }
-            return nil
+    func showHistory() {
+        guard !isBusy else { return }
+        showWindow()
+        screen = .history
+        errorMessage = nil
+    }
+
+    func reveal(_ urls: [URL]) {
+        let existing = urls.filter { FileManager.default.fileExists(atPath: $0.path) }
+        if existing.isEmpty {
+            errorMessage = "Those files have been moved or deleted."
+        } else {
+            NSWorkspace.shared.activateFileViewerSelecting(existing)
         }
-        NSWorkspace.shared.activateFileViewerSelecting(saved)
+    }
+
+    func undo(_ entry: HistoryEntry) {
+        errorMessage = history.undo(entry)
     }
 }

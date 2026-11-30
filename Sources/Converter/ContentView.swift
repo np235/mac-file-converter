@@ -8,38 +8,35 @@ struct ContentView: View {
     var body: some View {
         VStack(spacing: 16) {
             if let message = model.errorMessage {
-                HStack {
-                    Label(message, systemImage: "exclamationmark.triangle.fill")
-                        .font(.title3)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                    Button {
-                        model.errorMessage = nil
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.title3)
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Close message")
-                }
-                .padding(12)
-                .background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 10))
+                ErrorBanner(message: message) { model.errorMessage = nil }
             }
 
             switch model.screen {
             case .drop:
                 DropView(isTargeted: isTargeted)
+            case .pick(let batches):
+                PickView(batches: batches)
             case .choose(let batch):
                 ChooseView(batch: batch)
                     // Resets "More options" when new files arrive.
                     .id(batch.urls)
+            case .ask(let batch, let goal):
+                AskView(batch: batch, goal: goal)
             case .working(let current, let total):
                 WorkingView(current: current, total: total)
-            case .done(let results, let stopped):
-                DoneView(results: results, stopped: stopped)
+            case .done(let report):
+                DoneView(report: report)
+            case .editor(let batch, let goal):
+                EditorView(batch: batch, goal: goal)
+                    .id(batch.urls)
+            case .rename(let batch):
+                RenameView(batch: batch)
+                    .id(batch.urls)
+            case .history:
+                HistoryView(history: model.history)
             }
         }
+        .appFont(.body)
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
@@ -58,6 +55,29 @@ struct ContentView: View {
     }
 }
 
+struct ErrorBanner: View {
+    let message: String
+    let close: () -> Void
+
+    var body: some View {
+        HStack {
+            Label(message, systemImage: "exclamationmark.triangle.fill")
+                .appFont(.large)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            Button(action: close) {
+                Image(systemName: "xmark.circle.fill")
+                    .appFont(.large)
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close message")
+        }
+        .padding(12)
+        .background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
 /// Shown when dragging new files over a later screen.
 struct DropHint: View {
     var body: some View {
@@ -69,9 +89,30 @@ struct DropHint: View {
             )
             .overlay(
                 Text("Drop to use these instead")
-                    .font(.title.weight(.semibold))
+                    .appFont(.title)
             )
             .padding(12)
             .allowsHitTesting(false)
+    }
+}
+
+/// Title and a way back, shared by the smaller screens.
+struct ScreenHeader: View {
+    let title: String
+    var back = "Back"
+    let action: () -> Void
+
+    var body: some View {
+        HStack {
+            Text(title)
+                .appFont(.title)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button(back, action: action)
+                .keyboardShortcut(.cancelAction)
+                .controlSize(.large)
+        }
     }
 }
