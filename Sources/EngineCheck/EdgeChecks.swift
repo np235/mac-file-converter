@@ -22,7 +22,10 @@ func edgeChecks(_ folder: URL) async throws {
     for name in ["-dash first.png", "Émoji 🎉 & spaces (1).PNG", String(repeating: "n", count: 245) + ".png",
                  String(repeating: "é", count: 120) + ".png", "two..dots.v1.2.png", "a:b.png"] {
         let url = folder.appendingPathComponent(name)
-        makeImage(url, type: .png, width: 2600, height: 100)
+        // Image I/O can't create the longest names itself, so make it short, then rename.
+        let plain = folder.appendingPathComponent("plain.png")
+        makeImage(plain, type: .png, width: 2600, height: 100)
+        try files.moveItem(at: plain, to: url)
         let results = try await run("email", [url])
         check(results.first?.savedFiles.count == 1, "awkward name: \(name.prefix(30))")
     }
