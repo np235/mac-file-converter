@@ -5,12 +5,15 @@ technical. Drop a file, pick what you want, done. Everything runs on the Mac, wi
 no uploads and no cloud services.
 
 <p align="center">
-  <img src="docs/screenshots/wheel.png" width="420" alt="The radial wheel with JPEG highlighted">
+  <img src="docs/screenshots/wheel.webp" width="800" alt="The radial wheel opening and the blue highlight gliding between file types, in light and dark mode">
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/choose.png" width="400" alt="Choosing a file type or tool after dropping a photo">
-  <img src="docs/screenshots/done.png" width="400" alt="Done screen asking whether to keep the original">
+  <img src="docs/screenshots/choose.png" width="800" alt="Choosing a file type or tool after dropping a photo, in light and dark mode">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/done.png" width="800" alt="Done screen asking whether to keep the original, in light and dark mode">
 </p>
 
 **Built with:** Swift, SwiftUI, AppKit, Image I/O, AVFoundation, PDFKit, WebKit,
