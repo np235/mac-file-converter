@@ -119,7 +119,8 @@ swift run EngineCheck
 | `Converter.xcodeproj` | The Mac app project |
 | `Package.swift` | Describes the engine package the app uses |
 | `Config/Info.plist` | Accepted file types and the Finder menu item |
-| `scripts` | Build, install and icon scripts |
+| `scripts` | Build and install scripts |
+| `Sources/Converter/AppIcon.icon` | The app icon. Double-click to edit it in Icon Composer |
 
 For a Java developer: `Engine` is like a class of static service methods, a
 `struct` is like a record, an `enum` with values (see `Operation`) is like a
