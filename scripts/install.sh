@@ -13,6 +13,8 @@ ditto build/Converter.app "$target"
 # Only the installed copy should be offered by Finder.
 lsregister="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 "$lsregister" -u "$PWD/build/Converter.app" 2>/dev/null || true
+# A fresh date makes macOS notice a changed icon.
+touch "$target"
 "$lsregister" -f "$target"
 /System/Library/CoreServices/pbs -update
 open "$target"
