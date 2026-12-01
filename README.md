@@ -4,6 +4,15 @@ A native Mac file converter, designed to be easy enough for someone who isn't
 technical. Drop a file, pick what you want, done. Everything runs on the Mac, with
 no uploads and no cloud services.
 
+<p align="center">
+  <img src="docs/screenshots/wheel.png" width="420" alt="The radial wheel with JPEG highlighted">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/choose.png" width="400" alt="Choosing a file type or tool after dropping a photo">
+  <img src="docs/screenshots/done.png" width="400" alt="Done screen asking whether to keep the original">
+</p>
+
 **Built with:** Swift, SwiftUI, AppKit, Image I/O, AVFoundation, PDFKit, WebKit,
 Vision. FFmpeg, Pandoc and cwebp add extra formats when installed.
 
@@ -35,6 +44,7 @@ One engine, used by both the main window and the wheel.
 | `Converter.xcodeproj` | The Mac app project |
 | `Config/Info.plist` | Accepted file types and the Finder menu item |
 | `scripts` | Build and install scripts |
+| `docs/screenshots` | Pictures used in this README |
 
 To add a button, add a `Goal` in `Goals.swift` and list it in `Tools.swift`. A new
 kind of work needs an `Operation` case and a branch in `Engine.produce`.
