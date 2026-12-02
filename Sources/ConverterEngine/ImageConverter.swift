@@ -130,7 +130,7 @@ enum ImageConverter {
                 // JPEG has no transparency, so see-through areas become white.
                 image = try flattened(image)
             }
-            if settings.format == .ico { image = try squared(image) }
+            if settings.format.isIcon { image = try iconShaped(image, settings.format) }
 
             let original = CGImageSourceCopyPropertiesAtIndex(source, index, nil)
                 as? [CFString: Any] ?? [:]
@@ -166,7 +166,8 @@ enum ImageConverter {
         if let limit = format.largestSide, max(pixels.width, pixels.height) > limit {
             pixels = try scaled(pixels, longest: limit)
         }
-        if format == .ico { pixels = try squared(pixels) }
+        if format.isIcon { pixels = try iconShaped(pixels, format) }
+        if format == .webp { return try writeWebP(pixels, to: output, quality: quality) }
         guard let destination = CGImageDestinationCreateWithURL(
             output as CFURL, format.type.identifier as CFString, 1, nil) else {
             throw ConversionError.cannotWrite
@@ -292,6 +293,46 @@ enum ImageConverter {
         canvas.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         guard let result = canvas.makeImage() else { throw ConversionError.cannotWrite }
         return result
+    }
+
+    /// Square, and for Mac icons one of the sizes they come in (16 to 1024 pixels).
+    static func iconShaped(_ image: CGImage, _ format: OutputFormat) throws -> CGImage {
+        let square = try squared(image)
+        guard format == .icns else { return square }
+        // Image I/O can't write the 1024-pixel size, so 512 is the largest.
+        let sizes = [512, 256, 128, 64, 32, 16]
+        let side = sizes.first { $0 <= square.width } ?? 16
+        return try stretched(square, side: side)
+    }
+
+    /// Scales a square picture to exactly this many pixels a side, as 8-bit colour,
+    /// which is all Mac icons can hold.
+    private static func stretched(_ image: CGImage, side: Int) throws -> CGImage {
+        guard let canvas = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+                                     space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            throw ConversionError.cannotWrite
+        }
+        canvas.interpolationQuality = .high
+        canvas.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        guard let result = canvas.makeImage() else { throw ConversionError.cannotWrite }
+        return result
+    }
+
+    /// Apple can't write WebP, so this goes through PNG and the cwebp tool.
+    static func writeWebP(_ image: CGImage, to output: URL, quality: Double) throws {
+        guard let tool = ExternalTool.cwebp.url else { throw ConversionError.needsTool("cwebp") }
+        let png = output.deletingPathExtension().appendingPathExtension("source.png")
+        defer { try? FileManager.default.removeItem(at: png) }
+        try write(image, to: png, format: .png)
+        let process = Process()
+        process.executableURL = tool
+        process.arguments = ["-quiet", "-q", "\(Int(quality * 100))", png.path, "-o", output.path]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { throw ConversionError.cannotWrite }
     }
 
     /// Icons must be square, so the picture sits in the middle of a clear square.

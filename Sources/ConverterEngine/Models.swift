@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 /// What sort of thing was dropped. Decides which buttons are shown.
 public enum FileKind: String, Codable, CaseIterable, Sendable {
-    case image, pdf, video, audio, text, document, webPage
+    case image, pdf, video, audio, text, document, spreadsheet, webPage
 
     /// The plural, for menus: "Photos", "PDFs".
     public var label: String {
@@ -23,6 +23,7 @@ public enum FileKind: String, Codable, CaseIterable, Sendable {
         case .audio: (one, many) = ("sound file", "sound files")
         case .text: (one, many) = ("text file", "text files")
         case .document: (one, many) = ("document", "documents")
+        case .spreadsheet: (one, many) = ("spreadsheet", "spreadsheets")
         case .webPage: (one, many) = ("web page", "web pages")
         }
         return "\(count) \(count == 1 ? one : many)"
@@ -36,6 +37,7 @@ public enum FileKind: String, Codable, CaseIterable, Sendable {
         case .audio: return "waveform"
         case .text: return "doc.plaintext"
         case .document: return "doc.text"
+        case .spreadsheet: return "tablecells"
         case .webPage: return "globe"
         }
     }
@@ -43,7 +45,7 @@ public enum FileKind: String, Codable, CaseIterable, Sendable {
 
 /// Image formats the engine can write.
 public enum OutputFormat: String, CaseIterable, Identifiable, Codable, Sendable {
-    case jpeg, png, heic, tiff, gif, webp, pdf, avif, bmp, ico
+    case jpeg, png, heic, tiff, gif, webp, pdf, avif, bmp, ico, jp2, icns, tga
 
     public var id: String { rawValue }
 
@@ -63,23 +65,29 @@ public enum OutputFormat: String, CaseIterable, Identifiable, Codable, Sendable 
         case .avif: return UTType("public.avif") ?? .image
         case .bmp: return .bmp
         case .ico: return .ico
+        case .jp2: return UTType("public.jpeg-2000") ?? .image
+        case .icns: return .icns
+        case .tga: return UTType("com.truevision.tga-image") ?? .image
         }
     }
 
     /// Whether the quality setting changes anything.
     public var isLossy: Bool {
-        self == .jpeg || self == .heic || self == .webp || self == .pdf || self == .avif
+        self == .jpeg || self == .heic || self == .webp || self == .pdf || self == .avif || self == .jp2
     }
 
-    /// Icons hold at most 256 by 256 pixels.
-    public var largestSide: Int? { self == .ico ? 256 : nil }
+    /// Icons have a size limit: 256 pixels for Windows icons, 512 for Mac icons.
+    public var largestSide: Int? { self == .ico ? 256 : self == .icns ? 512 : nil }
+
+    /// Icons must be square.
+    public var isIcon: Bool { self == .ico || self == .icns }
 
     /// WebP needs an extra tool, and AVIF a newer Mac, so each is only offered when possible.
     public static var available: [OutputFormat] {
         allCases.filter { format in
             switch format {
             case .webp: return ExternalTool.cwebp.isInstalled
-            case .avif: return writable.contains(format.type.identifier)
+            case .avif, .jp2, .icns, .tga: return writable.contains(format.type.identifier)
             default: return true
             }
         }
@@ -107,24 +115,34 @@ public struct ConversionSettings: Equatable, Codable, Sendable {
 }
 
 public enum DocumentFormat: String, Codable, CaseIterable, Sendable {
-    case pdf, txt, rtf, html, docx, epub, md, odt
-}
-
-public enum AudioFormat: String, Codable, CaseIterable, Sendable {
-    case m4a, wav, mp3, flac, aiff, opus
+    case pdf, txt, rtf, html, docx, epub, md, odt, pptx
+    // Tables.
+    case xlsx, csv, tsv, json
 
     public var displayName: String { rawValue.uppercased() }
 
-    /// FLAC, Opus and MP3 are made by FFmpeg.
-    public var needsFFmpeg: Bool { self == .mp3 || self == .flac || self == .opus }
+    /// Only Pandoc can make these.
+    var needsPandoc: Bool { self == .epub || self == .md || self == .pptx }
+}
 
-    /// Other endings for the same type.
+public enum AudioFormat: String, Codable, CaseIterable, Sendable {
+    case m4a, wav, mp3, flac, aiff, opus, aac, ogg, alac, caf, wma
+
+    public var displayName: String { rawValue.uppercased() }
+
+    /// Apple Lossless is kept in an .m4a file.
+    public var fileExtension: String { self == .alac ? "m4a" : rawValue }
+
+    /// Everything but M4A, WAV and AIFF is made by FFmpeg.
+    public var needsFFmpeg: Bool { ![.m4a, .wav, .aiff].contains(self) }
+
+    /// Other endings for the same type. (An .m4a may hold ALAC, but usually doesn't.)
     func matches(_ ext: String) -> Bool { ext == rawValue || (self == .aiff && ext == "aif") }
 }
 
 public struct VideoSettings: Equatable, Codable, Sendable {
-    /// MKV and WebM are made by FFmpeg.
-    public enum Container: String, Codable, Sendable { case mp4, mov, mkv, webm }
+    /// MKV, WebM and AVI are made by FFmpeg.
+    public enum Container: String, Codable, Sendable { case mp4, mov, mkv, webm, avi }
     public var container: Container
     /// Short side in pixels, e.g. 720. nil keeps the original size.
     public var maxShortSide: Int?
@@ -152,6 +170,8 @@ public enum Operation: Equatable, Codable, Sendable {
     case cropShape(width: Int, height: Int)
     case scan(combined: Bool)
     case copyText
+    /// Reads the words in a photo and saves them as a document.
+    case readWords(DocumentFormat)
     // Any kind
     case safeToShare
     // Web pages
@@ -170,9 +190,15 @@ public enum Operation: Equatable, Codable, Sendable {
     // Text and documents
     case document(DocumentFormat)
     case documentsToOnePDF
+    /// Documents, spreadsheets and web pages as one picture per page.
+    case pagesAsImages(OutputFormat)
     // Video and sound
     case video(VideoSettings)
     case videoToGIF
+    /// A WebP that moves, like a GIF but smaller.
+    case videoToWebP
+    /// One picture from the middle of the video.
+    case videoFrame(OutputFormat)
     case audio(AudioFormat, small: Bool)
     case audioTargetSize
     case joinMedia

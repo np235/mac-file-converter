@@ -32,6 +32,17 @@ func custom(_ format: OutputFormat, maxPixelSize: Int? = nil) -> Goal {
         ConversionSettings(format: format, maxPixelSize: maxPixelSize)))
 }
 
+/// Windows icons are 256 pixels and square. Mac icons are square at a standard size up to
+/// 512. Other pictures keep their 400 pixel width.
+func rightSize(_ info: Info?, _ format: OutputFormat) -> Bool {
+    guard let info else { return false }
+    switch format {
+    case .ico: return info.width == 256 && info.height == 256
+    case .icns: return info.width == info.height && [16, 32, 64, 128, 256, 512].contains(info.width)
+    default: return info.width == 400
+    }
+}
+
 /// Runs one named button on some files.
 @MainActor
 func run(_ id: String, _ urls: [URL], _ options: RunOptions = RunOptions()) async throws -> [FileResult] {
@@ -60,8 +71,7 @@ func imageChecks(_ folder: URL) async throws {
             } else if let out = saved(results) {
                 let ok = format == .pdf
                     ? PDFDocument(url: out)?.pageCount == 1
-                    // Icons are at most 256 pixels, and square.
-                    : info(out)?.type == format.type.identifier && info(out)?.width == (format == .ico ? 256 : 400)
+                    : info(out)?.type == format.type.identifier && rightSize(info(out), format)
                 check(ok, "\(ext) → \(format)")
             } else {
                 check(false, "\(ext) → \(format)")

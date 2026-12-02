@@ -2,7 +2,7 @@ import Foundation
 
 /// Free command line tools used for formats Apple's frameworks don't cover.
 public enum ExternalTool: String, CaseIterable, Sendable {
-    case ffmpeg, pandoc, cwebp
+    case ffmpeg, pandoc, cwebp, gif2webp
 
     /// Looks inside the app first (for a bundled copy), then where Homebrew installs.
     public var url: URL? {

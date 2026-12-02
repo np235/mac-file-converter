@@ -34,6 +34,22 @@ public enum Markdown {
             .replacingOccurrences(of: "\"", with: "&quot;")
     }
 
+    /// Plain words that Markdown won't mistake for formatting.
+    static func escapeMarkdown(_ text: String) -> String {
+        var result = ""
+        for char in text {
+            if "\\`*_[]<>#|".contains(char) { result.append("\\") }
+            result.append(char)
+        }
+        // A line starting "- " or "1. " would become a list.
+        if let first = result.first, "-+".contains(first) { result = "\\" + result }
+        if result.range(of: #"^\d+\."#, options: .regularExpression) != nil,
+           let dot = result.firstIndex(of: ".") {
+            result.insert("\\", at: dot)
+        }
+        return result
+    }
+
     static func body(_ source: String) -> String {
         var lines = source.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
         lines.append("")

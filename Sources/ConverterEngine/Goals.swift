@@ -13,6 +13,7 @@ extension Engine {
         case .video: goals = videoGoals(several: several)
         case .audio: goals = audioGoals(batch, several: several)
         case .text, .document: goals = documentGoals(batch, several: several)
+        case .spreadsheet: goals = []
         case .webPage:
             goals = [
                 Goal(id: "web-pdf", action: .convert, title: "Make it a PDF",

@@ -1,3 +1,4 @@
+import ImageIO
 import ConverterEngine
 import UniformTypeIdentifiers
 
@@ -5,7 +6,10 @@ import UniformTypeIdentifiers
 @MainActor
 func formatChecks(_ folder: URL) async throws {
     let photo = folder.appendingPathComponent("photo.png")
-    makeImage(photo, type: .png, width: 800, height: 600)
+    // Words in it, so "read the words" has something to read.
+    let words = CGImageDestinationCreateWithURL(photo as CFURL, UTType.png.identifier as CFString, 1, nil)!
+    CGImageDestinationAddImage(words, textPicture([("Hello", 110), ("World 42", 80)], width: 800, height: 600), nil)
+    precondition(CGImageDestinationFinalize(words), "couldn't make the photo")
     let pdf = folder.appendingPathComponent("paper.pdf")
     makeTextPDF(pdf, pages: 1)
     let long = folder.appendingPathComponent("long.pdf")
@@ -22,7 +26,7 @@ func formatChecks(_ folder: URL) async throws {
     for input in [photo, pdf, clip, tone, note, page] {
         let batch = try Engine.batch(for: [input])
         let choices = Engine.formatChoices(for: batch)
-        check((2...16).contains(choices.count),
+        check((2...20).contains(choices.count),
               "\(input.lastPathComponent) offers \(choices.map(\.title).joined(separator: " "))")
         check(!choices.contains { $0.title.lowercased() == input.pathExtension },
               "\(input.lastPathComponent) doesn't offer its own type")
@@ -30,7 +34,8 @@ func formatChecks(_ folder: URL) async throws {
             let results = await Engine.run(choice, on: batch, options: RunOptions(
                 outputFolder: folder.appendingPathComponent("\(input.pathExtension)-\(choice.title)")))
             let made = results.first?.savedFiles.first?.pathExtension.uppercased() ?? ""
-            let expected = choice.title == "JPEG" ? "JPG" : choice.title
+            // Apple Lossless is saved in an .m4a file.
+            let expected = ["JPEG": "JPG", "ALAC": "M4A"][choice.title] ?? choice.title
             check(made == expected.uppercased(),
                   "\(input.pathExtension) → \(choice.title) (\(results.first.map { "\($0.outcome)" } ?? "nothing"))")
         }

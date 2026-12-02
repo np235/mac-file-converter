@@ -14,7 +14,8 @@ public enum Engine {
         .video: ["mov", "mp4", "m4v", "mkv", "avi", "webm", "wmv", "flv", "mpg", "mpeg", "3gp", "mts", "m2ts"],
         .audio: ["m4a", "wav", "mp3", "aac", "aif", "aiff", "flac", "caf", "ogg", "opus", "wma"],
         .text: ["txt", "rtf", "md", "markdown"],
-        .document: ["docx", "doc", "odt", "epub"],
+        .document: ["docx", "doc", "odt", "epub", "pptx"],
+        .spreadsheet: Tables.inputs,
         .webPage: ["html", "htm"],
     ]
 
@@ -267,6 +268,13 @@ public enum Engine {
             }
             return Product(item: output, note: note)
 
+        case .readWords(let format):
+            let lines = try OCR.lines(in: ImageConverter.load(input, maxPixelSize: 3000)).map(\.text)
+            guard !lines.isEmpty else { throw ConversionError.noText(fileName) }
+            let output = out(format.rawValue)
+            try TextTools.writeWords(lines, as: format, to: output)
+            return Product(item: output)
+
         case .copyText:
             let lines = try OCR.lines(in: ImageConverter.load(input, maxPixelSize: 3000))
             guard !lines.isEmpty else { throw ConversionError.noText(fileName) }
@@ -345,22 +353,20 @@ public enum Engine {
             return Product(item: output)
 
         case .pdfToImages(let format):
-            let document = try pdf()
-            let folder = work.appendingPathComponent("pages", isDirectory: true)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            var files: [URL] = []
-            for index in 0..<document.pageCount {
-                try Task.checkCancellation()
-                guard let page = document.page(at: index) else { continue }
-                let file = folder.appendingPathComponent(
-                    "\(baseName) page \(index + 1).\(format.fileExtension)")
-                try autoreleasepool {
-                    try ImageConverter.write(PDFTools.render(page, dpi: 200), to: file, format: format)
-                }
-                files.append(file)
+            return try pictures(of: pdf(), as: format, baseName: baseName, work: work)
+
+        case .pagesAsImages(let format):
+            let laidOut = work.appendingPathComponent("laid out.pdf")
+            var name: String?
+            if kind == .webPage {
+                name = webName(input, title: try await WebPDFRenderer().render(input, to: laidOut))
+            } else {
+                try await TextTools.convert(input, to: .pdf, output: laidOut)
             }
-            // A single page doesn't need a folder.
-            return Product(item: files.count == 1 ? files[0] : folder)
+            var product = try pictures(of: PDFTools.open(laidOut, password: nil), as: format,
+                                       baseName: name.map { OutputFile.shortened($0) } ?? baseName, work: work)
+            product.name = name
+            return product
 
         case .pdfToText:
             let output = out("txt")
@@ -387,6 +393,18 @@ public enum Engine {
                 throw Nothing(reason: "It's already that type, so there was nothing to change.")
             }
             let output = out(format.rawValue)
+            if !input.isFileURL {
+                // A web address: the page as the browser shows it, saved first.
+                let (html, title) = try await WebPDFRenderer().html(input)
+                let page = work.appendingPathComponent("page.html")
+                try html.write(to: page, atomically: true, encoding: .utf8)
+                if format == .html {
+                    try FileManager.default.moveItem(at: page, to: output)
+                } else {
+                    try await TextTools.convert(page, to: format, output: output)
+                }
+                return Product(item: output, name: webName(input, title: title))
+            }
             try await TextTools.convert(input, to: format, output: output)
             return Product(item: output)
 
@@ -410,6 +428,17 @@ public enum Engine {
             try await MediaTools.video(input, settings: settings, to: output, work: work)
             return Product(item: output)
 
+        case .videoToWebP:
+            let output = out("webp")
+            let shortened = try await MediaTools.animatedWebP(input, to: output, work: work)
+            return Product(item: output, note: shortened
+                ? "Moving pictures get big, so I used the first \(Int(MediaTools.gifSeconds)) seconds." : nil)
+
+        case .videoFrame(let format):
+            let output = out(format.fileExtension)
+            try ImageConverter.write(try await MediaTools.frame(input, work: work), to: output, format: format)
+            return Product(item: output, name: baseName + " still")
+
         case .videoToGIF:
             let output = out("gif")
             let shortened = try await MediaTools.gif(input, to: output, work: work)
@@ -421,7 +450,7 @@ public enum Engine {
                 try await requirePlayable(input)
                 throw Nothing(reason: "Already an \(ext.uppercased()), so there was nothing to change.")
             }
-            let output = out(format.rawValue)
+            let output = out(format.fileExtension)
             try await MediaTools.audio(input, format: format, small: small, to: output, work: work)
             return Product(item: output)
 
@@ -437,6 +466,25 @@ public enum Engine {
             try await MediaTools.join(inputs, video: kind == .video, to: output, work: work)
             return Product(item: output)
         }
+    }
+
+    /// One picture per page. A single page doesn't need a folder.
+    private static func pictures(of document: PDFDocument, as format: OutputFormat, baseName: String,
+                                 work: URL) throws -> Product {
+        let folder = work.appendingPathComponent("pages", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var files: [URL] = []
+        for index in 0..<document.pageCount {
+            try Task.checkCancellation()
+            guard let page = document.page(at: index) else { continue }
+            let file = folder.appendingPathComponent("\(baseName) page \(index + 1).\(format.fileExtension)")
+            try autoreleasepool {
+                try ImageConverter.write(PDFTools.render(page, dpi: 200), to: file, format: format)
+            }
+            files.append(file)
+        }
+        guard !files.isEmpty else { throw ConversionError.cannotWrite }
+        return Product(item: files.count == 1 ? files[0] : folder)
     }
 
     /// So a damaged file isn't reported as "nothing to change".
@@ -490,6 +538,9 @@ public enum Engine {
             case _ where small: bits = 96_000
             case .mp3: bits = 190_000
             case .opus: bits = 128_000
+            case .aac, .wma: bits = 192_000
+            case .ogg: bits = 160_000
+            case .alac, .caf: bits = 700_000
             default: bits = 200_000
             }
             return Int(bits * length / 8)

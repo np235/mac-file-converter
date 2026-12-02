@@ -57,7 +57,7 @@ extension Engine {
             add("combine", "Combine", "All the photos in one file", "square.stack",
                 [("one-pdf", "One PDF"), ("scan-one", "One searchable PDF")])
             add("read", "Read the words", "For photos of letters and receipts", "doc.viewfinder",
-                [("scan", "Searchable PDF"), ("copy-text", "Text file")])
+                [("scan", "Searchable PDF")])
             add("edit", "Crop and rotate", "Turn it or cut it to shape", "crop.rotate",
                 [("rotate-left", "Turn left"), ("rotate-right", "Turn right"), ("square", "Square"),
                  ("wide", "Widescreen"), ("crop", "Free crop")])
@@ -94,7 +94,7 @@ extension Engine {
             add("combine", "Combine", "All of them in one PDF", "square.stack",
                 [("doc-one", "One PDF")])
             rename()
-        case .webPage:
+        case .spreadsheet, .webPage:
             break
         }
         return groups
@@ -118,7 +118,7 @@ extension Engine {
         let endings: [FileKind: (String, String)] = [
             .image: ("bmp", "bmp"), .pdf: ("pdf", "pdf"), .video: ("mkv", "mkv"),
             .audio: ("aac", "aac"), .text: ("txt", "md"), .document: ("odt", "odt"),
-            .webPage: ("html", "html"),
+            .spreadsheet: ("csv", "tsv"), .webPage: ("html", "html"),
         ]
         let (first, second) = endings[kind]!
         let urls = [URL(fileURLWithPath: "/tmp/a.\(first)"), URL(fileURLWithPath: "/tmp/b.\(second)")]

@@ -40,6 +40,29 @@ final class WebPDFRenderer: NSObject, WKNavigationDelegate {
         return webView.title
     }
 
+    /// The page's HTML as the browser sees it, after scripts have run, with links that
+    /// still work when saved elsewhere.
+    func html(_ url: URL) async throws -> (html: String, title: String?) {
+        let frame = NSRect(origin: .zero, size: PaperSize.a4)
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        webView = WKWebView(frame: frame, configuration: configuration)
+        webView.navigationDelegate = self
+        try await load(url)
+        try await Task.sleep(nanoseconds: 700_000_000)
+        guard var html = try await webView.evaluateJavaScript("document.documentElement.outerHTML") as? String,
+              !html.isEmpty else {
+            throw ConversionError.pageFailed("The page was empty.")
+        }
+        let base = "<base href=\"\(Markdown.escape(webView.url?.absoluteString ?? url.absoluteString))\">"
+        if let head = html.range(of: "<head>", options: .caseInsensitive) {
+            html.insert(contentsOf: base, at: head.upperBound)
+        } else {
+            html = base + html
+        }
+        return ("<!DOCTYPE html>\n" + html, webView.title)
+    }
+
     private func load(_ url: URL) async throws {
         let timer = Task { [weak self, timeout] in
             try await Task.sleep(nanoseconds: timeout * 1_000_000_000)

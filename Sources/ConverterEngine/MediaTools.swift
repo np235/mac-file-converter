@@ -53,6 +53,16 @@ enum MediaTools {
 
     static func video(_ input: URL, settings: VideoSettings, to output: URL, work: URL) async throws {
         let name = input.lastPathComponent
+        if settings.container == .avi {
+            // The old Windows type: MPEG-4 picture and MP3 sound play almost everywhere.
+            guard ExternalTool.ffmpeg.isInstalled else { throw ConversionError.needsTool("FFmpeg") }
+            try await ExternalTool.ffmpeg.run([
+                "-nostdin", "-y", "-i", input.path, "-map", "0:v:0", "-map", "0:a:0?",
+                "-c:v", "mpeg4", "-q:v", "4", "-vtag", "xvid", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                "-c:a", "libmp3lame", "-q:a", "3", output.path,
+            ], inputName: name)
+            return
+        }
         if settings.container == .mkv || settings.container == .webm {
             return try await ffmpegVideo(input, webm: settings.container == .webm, to: output)
         }
@@ -319,6 +329,39 @@ enum MediaTools {
         return total > gifSeconds
     }
 
+    /// A WebP that moves: made as a GIF first, then turned into WebP, which is much smaller.
+    static func animatedWebP(_ input: URL, to output: URL, work: URL) async throws -> Bool {
+        guard let tool = ExternalTool.gif2webp.url else { throw ConversionError.needsTool("WebP tools") }
+        let gif = work.appendingPathComponent("moving.gif")
+        let shortened = try await self.gif(input, to: gif, work: work)
+        let process = Process()
+        process.executableURL = tool
+        process.arguments = ["-quiet", "-lossy", "-q", "80", "-mixed", gif.path, "-o", output.path]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { throw ConversionError.mediaFailed(input.lastPathComponent) }
+        return shortened
+    }
+
+    /// A still picture from the middle of the video, at full size.
+    static func frame(_ input: URL, work: URL) async throws -> CGImage {
+        let asset = try await open(input, video: true, work: work)
+        let duration = try await asset.load(.duration).seconds
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        let middle = CMTime(seconds: duration.isFinite ? duration / 2 : 0, preferredTimescale: 600)
+        if let image = try? await generator.image(at: middle).image { return image }
+        // Some files can only be read from the start.
+        guard let image = try? await generator.image(at: .zero).image else {
+            throw ConversionError.mediaFailed(input.lastPathComponent)
+        }
+        return image
+    }
+
     // MARK: - Sound
 
     static func audio(_ input: URL, format: AudioFormat, small: Bool, to output: URL,
@@ -332,6 +375,13 @@ enum MediaTools {
             switch format {
             case .flac: codec = ["-codec:a", "flac"]
             case .opus: codec = ["-codec:a", "libopus", "-b:a", small ? "64k" : "128k"]
+            case .aac: codec = ["-codec:a", "aac", "-b:a", small ? "96k" : "192k", "-f", "adts"]
+            // FFmpeg's own Vorbis maker needs two channels and an "experimental" flag.
+            case .ogg: codec = ["-codec:a", "vorbis", "-strict", "-2", "-ac", "2", "-q:a", small ? "3" : "6"]
+            case .alac: codec = ["-codec:a", "alac"]
+            // FFmpeg can only put Apple Lossless or plain sound in a CAF file.
+            case .caf: codec = ["-codec:a", "alac"]
+            case .wma: codec = ["-codec:a", "wmav2", "-b:a", small ? "96k" : "192k"]
             default: codec = ["-codec:a", "libmp3lame"] + (small ? ["-b:a", "96k"] : ["-q:a", "2"])
             }
             try await ExternalTool.ffmpeg.run(["-nostdin", "-y", "-i", input.path, "-vn"] + codec + [output.path],
