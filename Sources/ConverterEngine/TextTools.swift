@@ -81,6 +81,22 @@ enum TextTools {
             return docx
         }
 
+        if ext == "html" || ext == "htm" {
+            // Saved web pages go through Pandoc. PDF and text use the web page route instead.
+            let extra: [String]
+            switch format {
+            case .md: extra = ["-t", "gfm"]
+            case .txt: extra = ["-t", "plain"]
+            case .epub: extra = ["--metadata", "title=\(name)"]
+            case .rtf, .html: extra = ["--standalone"]
+            default: extra = []
+            }
+            try await pandoc.run(["-f", "html", input.path, "-o", output.path] + extra,
+                                 inputName: input.lastPathComponent, in: input.deletingLastPathComponent())
+            guard FileManager.default.fileExists(atPath: output.path) else { throw ConversionError.cannotWrite }
+            return
+        }
+
         switch format {
         case .pdf:
             if isMarkdown || ((ext == "epub" || ext == "docx" || ext == "odt") && pandoc.isInstalled) {
@@ -139,6 +155,13 @@ enum TextTools {
                 try await runPandoc(from: input, [])
             } else {
                 try writeAttributed(read(input), type: .officeOpenXML, to: output)
+            }
+
+        case .odt:
+            if isMarkdown || ext == "epub" {
+                try await runPandoc(from: input, [])
+            } else {
+                try writeAttributed(read(input), type: .openDocument, to: output)
             }
 
         case .epub:

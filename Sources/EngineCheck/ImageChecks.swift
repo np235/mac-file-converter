@@ -60,7 +60,8 @@ func imageChecks(_ folder: URL) async throws {
             } else if let out = saved(results) {
                 let ok = format == .pdf
                     ? PDFDocument(url: out)?.pageCount == 1
-                    : info(out)?.type == format.type.identifier && info(out)?.width == 400
+                    // Icons are at most 256 pixels, and square.
+                    : info(out)?.type == format.type.identifier && info(out)?.width == (format == .ico ? 256 : 400)
                 check(ok, "\(ext) → \(format)")
             } else {
                 check(false, "\(ext) → \(format)")

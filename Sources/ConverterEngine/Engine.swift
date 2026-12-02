@@ -7,8 +7,9 @@ import UniformTypeIdentifiers
 /// Finder and watched folders.
 public enum Engine {
 
-    private static let extensions: [FileKind: [String]] = [
-        .image: ["jpg", "jpeg", "png", "heic", "heif", "tif", "tiff", "gif", "webp", "bmp"],
+    static let extensions: [FileKind: [String]] = [
+        .image: ["jpg", "jpeg", "png", "heic", "heif", "tif", "tiff", "gif", "webp", "bmp"]
+            + ImageConverter.extraInputs,
         .pdf: ["pdf"],
         .video: ["mov", "mp4", "m4v", "mkv", "avi", "webm", "wmv", "flv", "mpg", "mpeg", "3gp", "mts", "m2ts"],
         .audio: ["m4a", "wav", "mp3", "aac", "aif", "aiff", "flac", "caf", "ogg", "opus", "wma"],
@@ -416,7 +417,7 @@ public enum Engine {
                 ? "GIFs get very big, so I used the first \(Int(MediaTools.gifSeconds)) seconds." : nil)
 
         case .audio(let format, let small):
-            if !small, kind == .audio, ext == format.rawValue {
+            if !small, kind == .audio, format.matches(ext) {
                 try await requirePlayable(input)
                 throw Nothing(reason: "Already an \(ext.uppercased()), so there was nothing to change.")
             }
@@ -469,6 +470,8 @@ public enum Engine {
 
         switch goal.operation {
         case .video(let settings):
+            // VP9 sizes vary too much to guess.
+            if settings.container == .webm { return nil }
             if let target = settings.targetBytes {
                 return min(total, Int(Double(target) * 0.93) * batch.urls.count)
             }
@@ -480,7 +483,15 @@ public enum Engine {
 
         case .audio(let format, let small):
             guard let length = await seconds() else { return nil }
-            let bits: Double = format == .wav ? 1_411_000 : small ? 96_000 : format == .mp3 ? 190_000 : 200_000
+            let bits: Double
+            switch format {
+            case .wav, .aiff: bits = 1_411_000
+            case .flac: bits = 800_000
+            case _ where small: bits = 96_000
+            case .mp3: bits = 190_000
+            case .opus: bits = 128_000
+            default: bits = 200_000
+            }
             return Int(bits * length / 8)
 
         case .image, .pdfShrink, .imagesToOnePDF, .rotate, .cropShape, .safeToShare, .scan:

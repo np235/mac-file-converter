@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -6,11 +7,50 @@ import UniformTypeIdentifiers
 /// Image work using Apple's Image I/O.
 enum ImageConverter {
 
+    /// Picture types beyond the everyday ones, offered only if this Mac can read them.
+    static let extraInputs: [String] = {
+        let readable = Set(CGImageSourceCopyTypeIdentifiers() as? [String] ?? [])
+        let types = [("avif", "public.avif"), ("jp2", "public.jpeg-2000"), ("ico", "com.microsoft.ico"),
+                     ("icns", "com.apple.icns"), ("tga", "com.truevision.tga-image")]
+        var found = types.filter { readable.contains($0.1) }.map(\.0)
+        if NSImage.imageTypes.contains("public.svg-image") { found.append("svg") }
+        return found
+    }()
+
+    /// Drawings (SVG) are turned into pixels this big on their longest side, unless bigger already.
+    static let drawingSide: CGFloat = 2048
+
     static func open(_ input: URL) throws -> CGImageSource {
+        if input.pathExtension.lowercased() == "svg" { return try openDrawing(input) }
         guard let source = CGImageSourceCreateWithURL(input as CFURL, nil),
               CGImageSourceGetCount(source) > 0 else {
             throw ConversionError.unreadable(input.lastPathComponent)
         }
+        return source
+    }
+
+    /// Draws an SVG into a PNG in memory, so it can be treated like any picture.
+    private static func openDrawing(_ input: URL) throws -> CGImageSource {
+        let name = input.lastPathComponent
+        guard let drawing = NSImage(contentsOf: input), drawing.size.width > 0, drawing.size.height > 0 else {
+            throw ConversionError.unreadable(name)
+        }
+        let longest = max(drawing.size.width, drawing.size.height)
+        let scale = max(1, drawingSide / longest)
+        let width = Int((drawing.size.width * scale).rounded())
+        let height = Int((drawing.size.height * scale).rounded())
+        let canvas = try bitmap(width: width, height: height)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: canvas, flipped: false)
+        drawing.draw(in: NSRect(x: 0, y: 0, width: width, height: height))
+        NSGraphicsContext.restoreGraphicsState()
+        guard let image = canvas.makeImage() else { throw ConversionError.unreadable(name) }
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)
+        else { throw ConversionError.cannotWrite }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination),
+              let source = CGImageSourceCreateWithData(data, nil) else { throw ConversionError.unreadable(name) }
         return source
     }
 
@@ -82,13 +122,15 @@ enum ImageConverter {
             CGImageDestinationSetProperties(destination, container)
         }
 
+        // Icons have a size limit.
+        let side = [settings.maxPixelSize, settings.format.largestSide].compactMap { $0 }.min()
         for index in 0..<frames {
-            var image = try decode(source, index: index,
-                                   maxPixelSize: settings.maxPixelSize, name: name)
+            var image = try decode(source, index: index, maxPixelSize: side, name: name)
             if settings.format == .jpeg {
                 // JPEG has no transparency, so see-through areas become white.
                 image = try flattened(image)
             }
+            if settings.format == .ico { image = try squared(image) }
 
             let original = CGImageSourceCopyPropertiesAtIndex(source, index, nil)
                 as? [CFString: Any] ?? [:]
@@ -120,7 +162,11 @@ enum ImageConverter {
     /// Writes already-prepared pixels. Nothing from the original file comes along.
     static func write(_ image: CGImage, to output: URL, format: OutputFormat,
                       quality: Double = 0.92) throws {
-        let pixels = format == .jpeg ? try flattened(image) : image
+        var pixels = format == .jpeg ? try flattened(image) : image
+        if let limit = format.largestSide, max(pixels.width, pixels.height) > limit {
+            pixels = try scaled(pixels, longest: limit)
+        }
+        if format == .ico { pixels = try squared(pixels) }
         guard let destination = CGImageDestinationCreateWithURL(
             output as CFURL, format.type.identifier as CFString, 1, nil) else {
             throw ConversionError.cannotWrite
@@ -235,6 +281,28 @@ enum ImageConverter {
             throw ConversionError.cannotWrite
         }
         return context
+    }
+
+    static func scaled(_ image: CGImage, longest: Int) throws -> CGImage {
+        let scale = CGFloat(longest) / CGFloat(max(image.width, image.height))
+        let width = max(1, Int((CGFloat(image.width) * scale).rounded()))
+        let height = max(1, Int((CGFloat(image.height) * scale).rounded()))
+        let canvas = try bitmap(width: width, height: height, like: image)
+        canvas.interpolationQuality = .high
+        canvas.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let result = canvas.makeImage() else { throw ConversionError.cannotWrite }
+        return result
+    }
+
+    /// Icons must be square, so the picture sits in the middle of a clear square.
+    static func squared(_ image: CGImage) throws -> CGImage {
+        guard image.width != image.height else { return image }
+        let side = max(image.width, image.height)
+        let canvas = try bitmap(width: side, height: side, like: image)
+        canvas.draw(image, in: CGRect(x: (side - image.width) / 2, y: (side - image.height) / 2,
+                                      width: image.width, height: image.height))
+        guard let result = canvas.makeImage() else { throw ConversionError.cannotWrite }
+        return result
     }
 
     static func flattened(_ image: CGImage) throws -> CGImage {

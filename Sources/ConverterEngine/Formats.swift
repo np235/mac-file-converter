@@ -35,13 +35,14 @@ extension Engine {
 
         switch batch.kind {
         case .image:
-            let order: [OutputFormat] = [.jpeg, .png, .heic, .webp, .tiff, .gif, .pdf]
+            // The first seven fit on the wheel.
+            let order: [OutputFormat] = [.jpeg, .png, .heic, .webp, .tiff, .gif, .pdf, .avif, .bmp, .ico]
             return order.filter { format in
                 OutputFormat.available.contains(format)
                     && !batch.urls.allSatisfy { isAlready($0, format) }
             }.map { format in
-                make(format.displayName, .image(ConversionSettings(
-                    format: format, quality: format == .pdf || format == .heic ? 0.9 : 0.92)))
+                let quality: Double = format == .avif ? 0.85 : format == .pdf || format == .heic ? 0.9 : 0.92
+                return make(format.displayName, .image(ConversionSettings(format: format, quality: quality)))
             }
         case .pdf:
             let pictures: [OutputFormat] = [.jpeg, .png, .heic, .tiff]
@@ -53,17 +54,74 @@ extension Engine {
             if !allAre("mov") { choices += named([("mov", "MOV")]) }
             choices += named([("gif", "GIF"), ("sound", "M4A"), ("sound-mp3", "MP3")])
             choices.append(make("WAV", .audio(.wav, small: false)))
+            if ExternalTool.ffmpeg.isInstalled {
+                if !allAre("mkv") { choices.append(make("MKV", .video(VideoSettings(container: .mkv)))) }
+                if !allAre("webm") { choices.append(make("WebM", .video(VideoSettings(container: .webm)))) }
+                choices.append(make("FLAC", .audio(.flac, small: false)))
+            }
             return choices
         case .audio:
-            return named([("m4a", "M4A"), ("mp3", "MP3"), ("audio-wav", "WAV")])
+            var choices = named([("m4a", "M4A"), ("mp3", "MP3"), ("audio-wav", "WAV")])
+            for format in [AudioFormat.flac, .aiff, .opus]
+            where !batch.urls.allSatisfy({ format.matches($0.pathExtension.lowercased()) })
+                && (!format.needsFFmpeg || ExternalTool.ffmpeg.isInstalled) {
+                choices.append(make(format.displayName, .audio(format, small: false)))
+            }
+            return choices
         case .text, .document:
             return named([("doc-pdf", "PDF"), ("doc-docx", "DOCX"), ("doc-txt", "TXT"),
                           ("doc-rtf", "RTF"), ("doc-html", "HTML"), ("doc-epub", "EPUB"),
-                          ("doc-md", "MD")])
+                          ("doc-md", "MD"), ("doc-odt", "ODT")])
         case .webPage:
-            return named([("web-pdf", "PDF"), ("web-text", "TXT")])
+            var choices = named([("web-pdf", "PDF"), ("web-text", "TXT")])
+            // Saved pages, not web addresses, can become documents.
+            if ExternalTool.pandoc.isInstalled, batch.urls.allSatisfy(\.isFileURL) {
+                for format in [DocumentFormat.docx, .md, .epub, .odt, .rtf] {
+                    choices.append(make(format.rawValue.uppercased(), .document(format)))
+                }
+            }
+            return choices
         }
     }
+
+    /// The wheel's share of `formatChoices`: it has room for seven types and "Open app".
+    public static func wheelChoices(for batch: Batch) -> [Goal] {
+        Array(formatChoices(for: batch).prefix(wheelLimit))
+    }
+
+    public static let wheelLimit = 7
+
+    /// One way to change one file type into another, such as HEIC to JPEG.
+    public struct Route: Hashable, Sendable {
+        public let from: String
+        public let to: String
+
+        public init(from: String, to: String) {
+            self.from = from
+            self.to = to
+        }
+    }
+
+    /// Every type-to-type change this Mac can make now, each counted once. Same-type
+    /// choices, tools (shrink, rotate…) and other names for the same type don't count.
+    public static func conversionRoutes() -> [Route] {
+        // Other endings for the same type, counted once.
+        let aliases: Set<String> = ["jpeg", "heif", "tif", "mpeg", "m2ts", "aif", "markdown", "htm"]
+        var routes: [Route] = []
+        for kind in FileKind.allCases {
+            for ext in extensions[kind] ?? [] where !aliases.contains(ext) {
+                let batch = Batch(kind: kind, urls: [URL(fileURLWithPath: "/tmp/sample.\(ext)")])
+                routes += formatChoices(for: batch).map { Route(from: ext.uppercased(), to: $0.title.uppercased()) }
+            }
+        }
+        // A web address typed in.
+        let web = Batch(kind: .webPage, urls: [URL(string: "https://example.com")!])
+        routes += formatChoices(for: web).map { Route(from: "WEB ADDRESS", to: $0.title.uppercased()) }
+        return routes
+    }
+
+    /// How many types can be opened, each counted once.
+    public static var inputTypeCount: Int { Set(conversionRoutes().map(\.from)).count }
 }
 
 extension Goal {

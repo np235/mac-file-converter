@@ -300,6 +300,8 @@ extension Engine {
              pandoc || !extensions.contains("epub")),
             (.rtf, "Rich text", "Opens in TextEdit", "textformat", false,
              pandoc || !extensions.contains("epub")),
+            (.odt, "OpenDocument", "For LibreOffice and Google Docs", "doc.text", false,
+             pandoc || extensions.isDisjoint(with: ["md", "epub"])),
             (.epub, "E-book", "For Books and e-readers", "book", batch.kind == .document, pandoc),
             (.md, "Markdown", "For note apps", "number", false, pandoc),
         ]

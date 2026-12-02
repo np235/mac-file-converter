@@ -53,6 +53,9 @@ enum MediaTools {
 
     static func video(_ input: URL, settings: VideoSettings, to output: URL, work: URL) async throws {
         let name = input.lastPathComponent
+        if settings.container == .mkv || settings.container == .webm {
+            return try await ffmpegVideo(input, webm: settings.container == .webm, to: output)
+        }
         let asset = try await open(input, video: true, work: work)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else {
             throw ConversionError.mediaFailed(name)
@@ -112,6 +115,34 @@ enum MediaTools {
         try await transcode(asset, to: output, type: fileType, name: name,
                             video: videoSettings(size, rate, settings.hevc),
                             transform: transform, audio: aac(160_000))
+    }
+
+    /// MKV and WebM, which Apple's frameworks can't write.
+    private static func ffmpegVideo(_ input: URL, webm: Bool, to output: URL) async throws {
+        let name = input.lastPathComponent
+        guard ExternalTool.ffmpeg.isInstalled else { throw ConversionError.needsTool("FFmpeg") }
+        let base = ["-nostdin", "-y", "-i", input.path, "-map", "0:v:0", "-map", "0:a:0?"]
+        if webm {
+            // VP9 picture and Opus sound, the usual pair for the web.
+            try await ExternalTool.ffmpeg.run(base + [
+                "-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0", "-deadline", "good", "-cpu-used", "5",
+                "-row-mt", "1", "-pix_fmt", "yuv420p", "-c:a", "libopus", "-b:a", "128k", output.path,
+            ], inputName: name)
+            return
+        }
+        // MKV holds almost anything, so copying is instant and lossless. Re-encode only if that fails.
+        do {
+            try await ExternalTool.ffmpeg.run(base + ["-c", "copy", output.path], inputName: name)
+            return
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            try? FileManager.default.removeItem(at: output)
+        }
+        try await ExternalTool.ffmpeg.run(base + [
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", output.path,
+        ], inputName: name)
     }
 
     private static let standardColour: [String: String] = [
@@ -293,24 +324,29 @@ enum MediaTools {
     static func audio(_ input: URL, format: AudioFormat, small: Bool, to output: URL,
                       work: URL) async throws {
         let name = input.lastPathComponent
-        if format == .mp3 {
+        if format.needsFFmpeg {
             guard ExternalTool.ffmpeg.isInstalled else { throw ConversionError.needsTool("FFmpeg") }
             // Checks for sound first, so the message makes sense.
             if await AVURLAsset(url: input).hasNoSound { throw ConversionError.noSound(name) }
-            try await ExternalTool.ffmpeg.run(
-                ["-nostdin", "-y", "-i", input.path, "-vn", "-codec:a", "libmp3lame"]
-                    + (small ? ["-b:a", "96k"] : ["-q:a", "2"]) + [output.path],
-                inputName: name)
+            let codec: [String]
+            switch format {
+            case .flac: codec = ["-codec:a", "flac"]
+            case .opus: codec = ["-codec:a", "libopus", "-b:a", small ? "64k" : "128k"]
+            default: codec = ["-codec:a", "libmp3lame"] + (small ? ["-b:a", "96k"] : ["-q:a", "2"])
+            }
+            try await ExternalTool.ffmpeg.run(["-nostdin", "-y", "-i", input.path, "-vn"] + codec + [output.path],
+                                              inputName: name)
             return
         }
         // A video that opens fine but has no sound.
         if await AVURLAsset(url: input).hasNoSound { throw ConversionError.noSound(name) }
         let asset = try await open(input, video: false, work: work)
         switch format {
-        case .wav:
-            try await transcode(soundOnly(asset), to: output, type: .wav, name: name, video: nil, audio: [
+        case .wav, .aiff:
+            try await transcode(soundOnly(asset), to: output, type: format == .wav ? .wav : .aiff, name: name,
+                                video: nil, audio: [
                 AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 16,
-                AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
+                AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: format == .aiff,
                 AVLinearPCMIsNonInterleaved: false, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 2,
             ])
         default:

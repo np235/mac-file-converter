@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import ImageIO
 import UniformTypeIdentifiers
 
 /// What sort of thing was dropped. Decides which buttons are shown.
@@ -42,7 +43,7 @@ public enum FileKind: String, Codable, CaseIterable, Sendable {
 
 /// Image formats the engine can write.
 public enum OutputFormat: String, CaseIterable, Identifiable, Codable, Sendable {
-    case jpeg, png, heic, tiff, gif, webp, pdf
+    case jpeg, png, heic, tiff, gif, webp, pdf, avif, bmp, ico
 
     public var id: String { rawValue }
 
@@ -59,18 +60,32 @@ public enum OutputFormat: String, CaseIterable, Identifiable, Codable, Sendable 
         case .gif: return .gif
         case .webp: return .webP
         case .pdf: return .pdf
+        case .avif: return UTType("public.avif") ?? .image
+        case .bmp: return .bmp
+        case .ico: return .ico
         }
     }
 
     /// Whether the quality setting changes anything.
     public var isLossy: Bool {
-        self == .jpeg || self == .heic || self == .webp || self == .pdf
+        self == .jpeg || self == .heic || self == .webp || self == .pdf || self == .avif
     }
 
-    /// WebP needs an extra tool, so it is only offered when that is installed.
+    /// Icons hold at most 256 by 256 pixels.
+    public var largestSide: Int? { self == .ico ? 256 : nil }
+
+    /// WebP needs an extra tool, and AVIF a newer Mac, so each is only offered when possible.
     public static var available: [OutputFormat] {
-        allCases.filter { $0 != .webp || ExternalTool.cwebp.isInstalled }
+        allCases.filter { format in
+            switch format {
+            case .webp: return ExternalTool.cwebp.isInstalled
+            case .avif: return writable.contains(format.type.identifier)
+            default: return true
+            }
+        }
     }
+
+    private static let writable = Set(CGImageDestinationCopyTypeIdentifiers() as? [String] ?? [])
 }
 
 public struct ConversionSettings: Equatable, Codable, Sendable {
@@ -92,15 +107,24 @@ public struct ConversionSettings: Equatable, Codable, Sendable {
 }
 
 public enum DocumentFormat: String, Codable, CaseIterable, Sendable {
-    case pdf, txt, rtf, html, docx, epub, md
+    case pdf, txt, rtf, html, docx, epub, md, odt
 }
 
 public enum AudioFormat: String, Codable, CaseIterable, Sendable {
-    case m4a, wav, mp3
+    case m4a, wav, mp3, flac, aiff, opus
+
+    public var displayName: String { rawValue.uppercased() }
+
+    /// FLAC, Opus and MP3 are made by FFmpeg.
+    public var needsFFmpeg: Bool { self == .mp3 || self == .flac || self == .opus }
+
+    /// Other endings for the same type.
+    func matches(_ ext: String) -> Bool { ext == rawValue || (self == .aiff && ext == "aif") }
 }
 
 public struct VideoSettings: Equatable, Codable, Sendable {
-    public enum Container: String, Codable, Sendable { case mp4, mov }
+    /// MKV and WebM are made by FFmpeg.
+    public enum Container: String, Codable, Sendable { case mp4, mov, mkv, webm }
     public var container: Container
     /// Short side in pixels, e.g. 720. nil keeps the original size.
     public var maxShortSide: Int?

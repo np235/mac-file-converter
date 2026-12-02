@@ -22,7 +22,7 @@ func formatChecks(_ folder: URL) async throws {
     for input in [photo, pdf, clip, tone, note, page] {
         let batch = try Engine.batch(for: [input])
         let choices = Engine.formatChoices(for: batch)
-        check((2...8).contains(choices.count),
+        check((2...16).contains(choices.count),
               "\(input.lastPathComponent) offers \(choices.map(\.title).joined(separator: " "))")
         check(!choices.contains { $0.title.lowercased() == input.pathExtension },
               "\(input.lastPathComponent) doesn't offer its own type")

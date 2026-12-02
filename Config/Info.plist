@@ -23,6 +23,12 @@
                 <string>com.compuserve.gif</string>
                 <string>org.webmproject.webp</string>
                 <string>com.microsoft.bmp</string>
+                <string>public.avif</string>
+                <string>public.jpeg-2000</string>
+                <string>com.microsoft.ico</string>
+                <string>com.apple.icns</string>
+                <string>com.truevision.tga-image</string>
+                <string>public.svg-image</string>
                 <string>public.html</string>
                 <string>com.adobe.pdf</string>
                 <string>public.movie</string>
@@ -47,6 +53,9 @@
             <string>Alternate</string>
             <key>CFBundleTypeExtensions</key>
             <array>
+                <string>avif</string>
+                <string>tga</string>
+                <string>svg</string>
                 <string>mkv</string>
                 <string>avi</string>
                 <string>webm</string>
