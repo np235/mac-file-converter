@@ -72,7 +72,7 @@ struct ErrorBanner: View {
                     .appFont(.large)
                     .foregroundStyle(.secondary)
             }
-            .buttonStyle(.plain)
+            .soundButtonStyle(.plain)
             .accessibilityLabel("Close message")
         }
         .padding(12)

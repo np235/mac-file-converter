@@ -225,7 +225,7 @@ private struct NoticeView: View {
                 Spacer()
                 if !notice.working {
                     Button(action: close) { Image(systemName: "xmark.circle.fill") }
-                        .buttonStyle(.plain)
+                        .soundButtonStyle(.plain)
                         .foregroundStyle(.secondary)
                         .accessibilityLabel("Close")
                 }

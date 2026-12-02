@@ -18,6 +18,8 @@ struct SettingsView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            .hoverTick()
+            .onChange(of: page) { _ in Feedback.play(.buttonPress) }
             // A set width: left alone, the tab bar runs to the window's edges.
             .frame(width: 500)
 
@@ -232,6 +234,8 @@ private struct SoundSettings: View {
                 Image(systemName: "play.fill")
             }
             .help("Hear it")
+            // It plays the chosen sound instead of the button sound.
+            .environment(\.buttonSoundsOff, true)
             .accessibilityLabel("Hear the sound for \(moment.title.lowercased())")
             Slider(value: Binding(
                 get: { settings.sound(moment).volume },

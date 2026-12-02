@@ -26,7 +26,7 @@ struct PickView: View {
                             .glassCard(24, interactive: true)
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .soundButtonStyle(.plain)
                     }
                 }
             }

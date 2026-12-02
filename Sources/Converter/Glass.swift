@@ -145,24 +145,27 @@ extension View {
     }
 
     /// Round glass buttons for everything inside that doesn't choose its own style.
-    @ViewBuilder
+    /// Tickboxes get the button sounds too.
     func glassButtons() -> some View {
-        if #available(macOS 26.1, *) {
-            buttonStyle(.glass(.clear)).buttonBorderShape(.capsule)
-        } else if #available(macOS 26.0, *) {
-            buttonStyle(.glass).buttonBorderShape(.capsule)
-        } else {
-            self
+        Group {
+            if #available(macOS 26.1, *) {
+                soundButtonStyle(.glass(.clear)).buttonBorderShape(.capsule)
+            } else if #available(macOS 26.0, *) {
+                soundButtonStyle(.glass).buttonBorderShape(.capsule)
+            } else {
+                soundButtonStyle(.automatic)
+            }
         }
+        .toggleStyle(SoundToggleStyle())
     }
 
     /// The one blue button on a screen.
     @ViewBuilder
     func mainButton() -> some View {
         if #available(macOS 26.0, *) {
-            buttonStyle(.glassProminent).buttonBorderShape(.capsule)
+            soundButtonStyle(.glassProminent).buttonBorderShape(.capsule)
         } else {
-            buttonStyle(.borderedProminent)
+            soundButtonStyle(.borderedProminent)
         }
     }
 

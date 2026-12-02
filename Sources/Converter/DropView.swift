@@ -41,7 +41,7 @@ struct DropView: View {
                 .glassCard(36, active: isTargeted, interactive: true)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .soundButtonStyle(.plain)
             .withoutFocusRing()
 
             if showAddressField {

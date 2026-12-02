@@ -171,7 +171,6 @@ private struct ToolRow: View {
 
     var body: some View {
         Button {
-            Feedback.play(.buttonPress)
             action()
         } label: {
             HStack(spacing: 14) {
@@ -284,7 +283,6 @@ private struct Chip: View {
 
     var body: some View {
         Button {
-            Feedback.play(.buttonPress)
             action()
         } label: {
             label
@@ -342,7 +340,7 @@ struct OrderView: View {
                         } label: {
                             Image(systemName: "minus.circle")
                         }
-                        .buttonStyle(.plain)
+                        .soundButtonStyle(.plain)
                         .disabled(urls.count == 1)
                         .accessibilityLabel("Remove \(url.lastPathComponent)")
                     }

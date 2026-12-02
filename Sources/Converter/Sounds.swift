@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import os
 
 /// One sound the user can pick. Four are made by Converter, the rest are the Mac's own.
 enum SoundChoice: String, CaseIterable, Identifiable, Codable {
@@ -75,7 +76,11 @@ enum TerminalApp: String, CaseIterable, Identifiable {
 /// A sound and, on a trackpad, a tap you can feel.
 @MainActor
 enum Feedback {
+    /// Read with: log stream --level debug --predicate 'category == "Feedback"'
+    private static let log = Logger(subsystem: "local.converter.app", category: "Feedback")
+
     static func play(_ moment: SoundMoment) {
+        log.debug("\(moment.rawValue, privacy: .public)")
         Sounds.shared.play(moment)
         switch moment {
         case .wheelHover, .buttonHover:
