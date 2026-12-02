@@ -12,16 +12,17 @@ struct SettingsView: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            // A plain row of tabs: the system's tab bar hides them away in this kind of window.
-            Picker("Settings page", selection: $page) {
-                ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            // A row of tabs: the system's tab bar hides them away in this kind of window,
+            // and a segmented picker can't light up one tab at a time.
+            HStack(spacing: 2) {
+                ForEach(Page.allCases, id: \.self) { item in
+                    TabButton(title: item.rawValue, chosen: page == item) { page = item }
+                }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .hoverTick()
-            .onChange(of: page) { _ in Feedback.play(.buttonPress) }
-            // A set width: left alone, the tab bar runs to the window's edges.
-            .frame(width: 500)
+            .padding(3)
+            .background(Capsule().fill(Color.primary.opacity(0.07)))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Settings page")
 
             Group {
                 switch page {
@@ -38,6 +39,44 @@ struct SettingsView: View {
         .padding(.horizontal, 24)
         .padding(.vertical, 20)
         .frame(minWidth: 620, maxWidth: .infinity, minHeight: 500, maxHeight: .infinity)
+        .environment(\.hoverGlows, true)
+    }
+}
+
+private extension View {
+    /// The chosen tab is already blue; a focus ring on another tab looks like a second choice.
+    @ViewBuilder func noFocusRing() -> some View {
+        if #available(macOS 14.0, *) { focusEffectDisabled() } else { self }
+    }
+}
+
+/// One Settings tab: blue when chosen, pale blue under the pointer.
+private struct TabButton: View {
+    let title: String
+    let chosen: Bool
+    let action: () -> Void
+
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .appFont(.body, weight: chosen ? .semibold : .regular)
+                .foregroundStyle(chosen ? Color.white : Color.primary)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(chosen ? Color.brand
+                                                  : Color.brand.opacity(hovering ? 0.18 : 0)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(PressStyle(depth: 0.96))
+        .noFocusRing()
+        .animation(.easeOut(duration: 0.12), value: hovering)
+        .animation(.spring(response: 0.25, dampingFraction: 0.8), value: chosen)
+        .onHover { hovering = $0 }
+        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
 
@@ -112,6 +151,7 @@ private struct WheelSettings: View {
                 Picker("Open folders in", selection: $settings.terminal) {
                     ForEach(TerminalApp.allCases) { Text($0.title).tag($0) }
                 }
+                .hoverLight()
                 .frame(maxWidth: 300)
             }
             Divider()
@@ -137,6 +177,7 @@ private struct WheelSettings: View {
         }
         .labelsHidden()
         .accessibilityLabel(label)
+        .hoverLight()
         .frame(width: 160)
     }
 }
@@ -157,6 +198,7 @@ private struct WheelTypePicker: View {
                 Picker("For", selection: $kind) {
                     ForEach(FileKind.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
+                .hoverLight()
                 .frame(width: 220)
                 Spacer()
                 Button("Use the usual ones") { settings.wheelTypes[kind] = nil }
@@ -167,7 +209,6 @@ private struct WheelTypePicker: View {
                 ForEach(all, id: \.self) { type in
                     let isOn = chosen.contains(type)
                     Toggle(type, isOn: Binding(get: { isOn }, set: { set(type, $0) }))
-                        .toggleStyle(.checkbox)
                         // Full wheel, or the last one left.
                         .disabled(isOn ? chosen.count == 1 : chosen.count >= Engine.wheelLimit)
                 }
@@ -227,6 +268,7 @@ private struct SoundSettings: View {
                 }
             }
             .labelsHidden()
+            .hoverLight()
             .frame(width: 140)
             Button {
                 Sounds.shared.preview(current.sound, volume: current.volume, frequent: moment.isFrequent)
@@ -290,6 +332,7 @@ private struct RecipeSettings: View {
                 Picker("For", selection: $kind) {
                     ForEach(FileKind.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
+                .hoverLight()
                 .frame(width: 180)
                 .onChange(of: kind) { _ in steps = [] }
             }
@@ -299,6 +342,7 @@ private struct RecipeSettings: View {
                         Button(goal.title) { steps.append(goal.id) }
                     }
                 }
+                .hoverLight()
                 .frame(width: 150)
                 Text(steps.isEmpty ? "No steps yet"
                                    : steps.map { title($0, kind) }.joined(separator: " → "))
@@ -364,6 +408,7 @@ private struct FolderSettings: View {
                         Text($0.label).tag($0)
                     }
                 }
+                .hoverLight()
                 .frame(width: 180)
                 .onChange(of: kind) { _ in action = "" }
             }
@@ -372,6 +417,7 @@ private struct FolderSettings: View {
                     Text("Choose…").tag("")
                     ForEach(choices(kind), id: \.0) { Text($0.1).tag($0.0) }
                 }
+                .hoverLight()
                 Button("Start watching") {
                     guard let folder else { return }
                     settings.watchRules.append(WatchRule(folder: folder, kind: kind, action: action))
