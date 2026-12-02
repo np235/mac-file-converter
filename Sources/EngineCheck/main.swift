@@ -26,7 +26,7 @@ func runChecks() async throws {
     let groups: [(String, (URL) async throws -> Void)] = [
         ("images", imageChecks), ("web", webChecks), ("pdf", pdfChecks), ("unique", uniqueChecks),
         ("text", textChecks), ("media", mediaChecks), ("extras", extraChecks), ("edge", edgeChecks),
-        ("formats", formatChecks), ("routes", routeChecks), ("actions", actionChecks),
+        ("formats", formatChecks), ("routes", routeChecks), ("actions", actionChecks), ("stress", stressChecks),
     ]
     for (name, group) in groups where only?.contains(name) ?? true {
         Swift.print("== \(name)")

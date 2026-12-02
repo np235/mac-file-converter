@@ -88,8 +88,11 @@ choices are hidden or explain what is missing. They are not bundled in the app.
 swift run EngineCheck
 ```
 
-Over 830 checks that make real sample files and convert them, including every one
-of the 635 conversions and the file actions.
+Over 1,200 checks that make real sample files and convert them, including every one
+of the 635 conversions and the file actions. A stress group (`--only=stress`) pushes
+it hard: 150 files at once, an 8000 × 6000 picture, a 200 page PDF, a 50,000 row
+spreadsheet, a 60 second video, eight jobs at the same time, odd names, damaged files,
+a file deleted mid-batch, and moving 100 files into a folder with clashing names.
 
 ## Using it
 
