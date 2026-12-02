@@ -70,6 +70,7 @@ private struct GlassCard: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     let radius: CGFloat
     let active: Bool
+    let lit: Bool
     let interactive: Bool
 
     func body(content: Content) -> some View {
@@ -77,7 +78,7 @@ private struct GlassCard: ViewModifier {
         if #available(macOS 26.0, *) {
             content.glassEffect(
                 Glass.clear
-                    .tint(active ? Color.brand.opacity(0.35) : nil)
+                    .tint(active ? Color.brand.opacity(0.35) : lit ? Color.brand.opacity(0.14) : nil)
                     .interactive(interactive),
                 in: shape)
         } else {
@@ -87,6 +88,7 @@ private struct GlassCard: ViewModifier {
                     ZStack {
                         shape.fill(Color.white.opacity(dark ? 0.08 : 0.5))
                         if active { shape.fill(Color.brand.opacity(0.25)) }
+                        else if lit { shape.fill(Color.brand.opacity(0.1)) }
                     }
                 }
                 .overlay {
@@ -140,8 +142,10 @@ extension View {
     /// - Parameters:
     ///   - active: tinted blue, for hover or a file held over it.
     ///   - interactive: reacts to presses, for glass that is a button.
-    func glassCard(_ radius: CGFloat = 20, active: Bool = false, interactive: Bool = false) -> some View {
-        modifier(GlassCard(radius: radius, active: active, interactive: interactive))
+    /// `active` is the strong blue (a file over it), `lit` a paler blue (the pointer over it).
+    func glassCard(_ radius: CGFloat = 20, active: Bool = false, lit: Bool = false,
+                   interactive: Bool = false) -> some View {
+        modifier(GlassCard(radius: radius, active: active, lit: lit, interactive: interactive))
     }
 
     /// Round glass buttons for everything inside that doesn't choose its own style.
