@@ -8,14 +8,74 @@ import Vision
 public enum OCR {
 
     static func observations(in image: CGImage) throws -> [VNRecognizedTextObservation] {
+        // Language correction and detection read better, but they need a language download
+        // from Apple. While macOS is fetching it they never answer, so wait a while, then
+        // read without them. After a wait, skip them for a few minutes.
+        if languages.worthTrying, let found = try recognise(image, languages: true, within: 20) {
+            languages.worked()
+            return found
+        }
+        if languages.worthTrying { languages.failed() }
+        return try recognise(image, languages: false, within: nil) ?? []
+    }
+
+    /// Text in the picture, or nil if there was no answer within `seconds`.
+    private static func recognise(_ image: CGImage, languages: Bool,
+                                  within seconds: Double?) throws -> [VNRecognizedTextObservation]? {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = true
+        request.usesLanguageCorrection = languages
         if #available(macOS 13.0, *) {
-            request.automaticallyDetectsLanguage = true
+            request.automaticallyDetectsLanguage = languages
         }
-        try VNImageRequestHandler(cgImage: image).perform([request])
-        return request.results ?? []
+        guard let seconds else {
+            try VNImageRequestHandler(cgImage: image).perform([request])
+            return request.results ?? []
+        }
+        let answer = Answer()
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                try VNImageRequestHandler(cgImage: image).perform([request])
+                answer.finish(.success(request.results ?? []))
+            } catch {
+                answer.finish(.failure(error))
+            }
+        }
+        guard answer.wait(seconds) else {
+            request.cancel()
+            return nil
+        }
+        return try answer.result?.get()
+    }
+
+    /// Whether the language options answered lately.
+    private static let languages = LanguageOptions()
+
+    private final class LanguageOptions: @unchecked Sendable {
+        private let lock = NSLock()
+        private var failedAt: Date?
+
+        var worthTrying: Bool {
+            lock.withLock { failedAt.map { Date().timeIntervalSince($0) > 300 } ?? true }
+        }
+        func worked() { lock.withLock { failedAt = nil } }
+        func failed() { lock.withLock { failedAt = Date() } }
+    }
+
+    /// One answer from another thread.
+    private final class Answer: @unchecked Sendable {
+        private let done = DispatchSemaphore(value: 0)
+        private let lock = NSLock()
+        private var stored: Result<[VNRecognizedTextObservation], Error>?
+
+        var result: Result<[VNRecognizedTextObservation], Error>? { lock.withLock { stored } }
+
+        func finish(_ result: Result<[VNRecognizedTextObservation], Error>) {
+            lock.withLock { stored = result }
+            done.signal()
+        }
+
+        func wait(_ seconds: Double) -> Bool { done.wait(timeout: .now() + seconds) == .success }
     }
 
     /// Lines of text, top to bottom.
