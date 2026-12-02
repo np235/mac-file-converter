@@ -171,7 +171,7 @@ private struct ToolRow: View {
 
     var body: some View {
         Button {
-            Feedback.confirm()
+            Feedback.play(.buttonPress)
             action()
         } label: {
             HStack(spacing: 14) {
@@ -284,7 +284,7 @@ private struct Chip: View {
 
     var body: some View {
         Button {
-            Feedback.confirm()
+            Feedback.play(.buttonPress)
             action()
         } label: {
             label

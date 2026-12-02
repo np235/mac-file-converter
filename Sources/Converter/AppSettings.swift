@@ -27,15 +27,15 @@ final class AppSettings: ObservableObject {
         }
     }
     @Published var soundsOn: Bool { didSet { store.set(soundsOn, forKey: "soundsOn") } }
-    /// 0 to 1.
-    @Published var soundVolume: Double { didSet { store.set(soundVolume, forKey: "soundVolume") } }
+    /// What each moment plays. Moments not listed use their standard sound.
+    @Published var soundMoments: [SoundMoment: SoundSetting] { didSet { save(soundMoments, "soundMoments") } }
     @Published var terminal: TerminalApp { didSet { store.set(terminal.rawValue, forKey: "terminal") } }
     @Published var recipes: [Recipe] { didSet { save(recipes, "recipes") } }
     @Published var watchRules: [WatchRule] { didSet { save(watchRules, "watchRules") } }
 
     init() {
         store.register(defaults: ["menuBarIcon": true, "wheelEnabled": true, "actionsEnabled": true,
-                                  "soundsOn": true, "soundVolume": 0.5])
+                                  "soundsOn": true])
         bigText = store.bool(forKey: "bigText")
         menuBarIcon = store.bool(forKey: "menuBarIcon")
         wheelEnabled = store.bool(forKey: "wheelEnabled")
@@ -46,12 +46,21 @@ final class AppSettings: ObservableObject {
         actionsKey = WheelKey.distinct(keep: wheel,
                                        other: store.string(forKey: "actionsKey").flatMap(WheelKey.init) ?? .command)
         soundsOn = store.bool(forKey: "soundsOn")
-        // There used to be a choice of sounds.
+        // Older versions had one style and one volume for every sound.
         store.removeObject(forKey: "soundStyle")
-        soundVolume = min(1, max(0, store.double(forKey: "soundVolume")))
+        store.removeObject(forKey: "soundVolume")
+        soundMoments = Self.load("soundMoments") ?? [:]
         terminal = store.string(forKey: "terminal").flatMap(TerminalApp.init) ?? .terminal
         recipes = Self.load("recipes") ?? []
         watchRules = Self.load("watchRules") ?? []
+    }
+
+    /// One moment's sound, as a binding for Settings.
+    func sound(_ moment: SoundMoment) -> SoundSetting { soundMoments[moment] ?? moment.standard }
+    func setSound(_ moment: SoundMoment, _ change: (inout SoundSetting) -> Void) {
+        var setting = sound(moment)
+        change(&setting)
+        soundMoments[moment] = setting
     }
 
     var opensAtLogin: Bool {

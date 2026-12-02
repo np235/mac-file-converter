@@ -45,6 +45,7 @@ final class WheelController {
 
         let appearing = !isOpen
         if appearing {
+            Feedback.play(.wheelOpen)
             let side = WheelView.side + WheelView.margin * 2
             var origin = CGPoint(x: point.x - side / 2, y: point.y - side / 2)
             let screen = NSScreen.screens.first { $0.frame.contains(point) } ?? NSScreen.main

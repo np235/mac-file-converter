@@ -47,7 +47,7 @@ private struct Magnetic: ViewModifier {
                 case .active(let point):
                     if !inside {
                         inside = true
-                        Feedback.hover()
+                        Feedback.play(.buttonHover)
                     }
                     guard size.width > 0, size.height > 0 else { return }
                     let x = (point.x / size.width - 0.5) * 2

@@ -119,6 +119,7 @@ final class QuickRunner {
             default: break
             }
         }
+        if !saved.isEmpty { Feedback.play(.done) }
         show(title: saved.isEmpty ? title : "Done: \(title)", detail: detail, files: saved,
              canUndo: entry != nil)
     }

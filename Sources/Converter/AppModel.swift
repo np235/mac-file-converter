@@ -174,6 +174,7 @@ final class AppModel: ObservableObject {
             report.stopped = Task.isCancelled
             // Stopped before anything finished: go back to the buttons.
             screen = results.isEmpty ? .choose(batch) : .done(report)
+            if results.contains(where: { !$0.savedFiles.isEmpty }) { Feedback.play(.done) }
         }
     }
 

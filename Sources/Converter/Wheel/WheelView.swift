@@ -166,7 +166,7 @@ final class WheelView: NSView {
         aim()
         guessing?.cancel()
         guard let index else { return }
-        if !quiet { Feedback.hover() }
+        if !quiet { Feedback.play(.wheelHover) }
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
             .announcement: slices[index].title + (slices[index].isSuggested ? ", suggested" : ""), .priority: NSAccessibilityPriorityLevel.high.rawValue,
         ])
@@ -315,7 +315,7 @@ final class WheelView: NSView {
         choosing = true
         guessing?.cancel()
         select(index, quiet: true)
-        Feedback.confirm()
+        Feedback.play(.wheelChoose)
         let slice = slices[index]
         let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         press.target = 1

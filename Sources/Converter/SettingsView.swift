@@ -143,26 +143,56 @@ private struct SoundSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Toggle("Play sounds", isOn: $settings.soundsOn)
-            Note("A soft tick as the pointer moves onto a choice, and a sound when you choose.")
-            HStack {
-                Text("Volume")
-                Image(systemName: "speaker.fill").foregroundStyle(.secondary).accessibilityHidden(true)
-                Slider(value: $settings.soundVolume, in: 0.05...1)
-                    .frame(width: 200)
-                    .accessibilityLabel("Volume")
-                Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary).accessibilityHidden(true)
+            Note("Pick a sound for each moment, or switch it off. Press ▶ to hear it.")
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
+                ForEach(SoundMoment.allCases) { moment in
+                    row(moment)
+                }
             }
             .disabled(!settings.soundsOn)
-            HStack {
-                Button("Hear the tick") { Sounds.shared.play(.hover, force: true) }
-                Button("Hear the choose sound") { Sounds.shared.play(.confirm, force: true) }
-            }
             Divider()
             Note("Sounds stay silent while your Mac is muted, or when “Play user interface sound effects” is off in System Settings > Sound. On a Force Touch trackpad you also feel a light tap.")
             Spacer()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
+    }
+
+    private func row(_ moment: SoundMoment) -> some View {
+        let current = settings.sound(moment)
+        return GridRow {
+            Toggle(moment.title, isOn: Binding(
+                get: { settings.sound(moment).isOn },
+                set: { on in settings.setSound(moment) { $0.isOn = on } }))
+            Picker("Sound for \(moment.title.lowercased())", selection: Binding(
+                get: { settings.sound(moment).sound },
+                set: { choice in
+                    settings.setSound(moment) { $0.sound = choice }
+                    Sounds.shared.preview(choice, volume: settings.sound(moment).volume,
+                                          frequent: moment.isFrequent)
+                })) {
+                Section("Made by Converter") {
+                    ForEach(SoundChoice.allCases.filter(\.isMade)) { Text($0.title).tag($0) }
+                }
+                Section("Mac sounds") {
+                    ForEach(SoundChoice.allCases.filter { !$0.isMade }) { Text($0.title).tag($0) }
+                }
+            }
+            .labelsHidden()
+            .frame(width: 140)
+            Button {
+                Sounds.shared.preview(current.sound, volume: current.volume, frequent: moment.isFrequent)
+            } label: {
+                Image(systemName: "play.fill")
+            }
+            .help("Hear it")
+            .accessibilityLabel("Hear the sound for \(moment.title.lowercased())")
+            Slider(value: Binding(
+                get: { settings.sound(moment).volume },
+                set: { level in settings.setSound(moment) { $0.volume = level } }), in: 0.05...1)
+                .frame(width: 110)
+                .accessibilityLabel("Volume for \(moment.title.lowercased())")
+        }
     }
 }
 
