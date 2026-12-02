@@ -21,8 +21,8 @@ Vision. FFmpeg, Pandoc and cwebp add extra formats when installed.
 
 ## Highlights
 
-- **334 conversions between 44 file types:** photos, PDFs, video, sound, text,
-  documents and web pages. Each pair of types is counted once, and every one is
+- **635 conversions between 48 file types:** photos, PDFs, video, sound, text,
+  documents, spreadsheets and web pages. Each pair of types is counted once, and every one is
   tested on a real file. (That total is with FFmpeg, Pandoc and cwebp installed.
   Settings, General shows the number for your Mac.)
 - **Two radial wheels:** while dragging a file in Finder, tap Shift to pick a file
@@ -30,8 +30,9 @@ Vision. FFmpeg, Pandoc and cwebp add extra formats when installed.
   Spring-animated, with a suggested type for each kind of file.
 - **Feels good to use:** each wheel slice is its own tile, and the blue holds on
   and stretches after the pointer before snapping to the next one,
-  buttons sink in when pressed, and a soft tick (on hover) and pop (on
-  choosing) play quietly. They can be turned down or off.
+  buttons sink in when pressed, and quiet sounds play. Each moment (wheel hover,
+  wheel choice, wheel opening, button hover, button press, done) has its own
+  switch, sound (18 to pick from) and volume.
 - **Everyday tools:** shrink, combine, read text from pictures, make PDFs
   searchable, crop and rotate, black out private parts, remove hidden details,
   suggest file names.
@@ -87,8 +88,8 @@ choices are hidden or explain what is missing. They are not bundled in the app.
 swift run EngineCheck
 ```
 
-833 checks that make real sample files and convert them, including every one of
-the 334 conversions and the file actions.
+Over 830 checks that make real sample files and convert them, including every one
+of the 635 conversions and the file actions.
 
 ## Using it
 
@@ -107,7 +108,8 @@ opens when pressed.
 | Videos | Make it smaller, Combine, Crop and rotate, Safe to share |
 | Sound | Make it smaller, Combine, Safe to share |
 | Text and documents | Combine, Name it for me |
-| Web page or address | none, just PDF or TXT |
+| Spreadsheets | none, just Convert to |
+| Web page or address | none, just Convert to |
 
 Combine appears when there is more than one file. Every drop also gets a
 **File actions** row: AirDrop, Copy, Move, Copy Path and Terminal.
@@ -127,24 +129,36 @@ Also in the window:
 1. Start dragging a file in Finder and keep the mouse button down.
 2. Tap **Shift**. The wheel shows the file types it can become.
 3. Drop the file on a type. Or let go, then use the arrows and Return.
-4. **Open app** (always at the bottom) opens the window with your files loaded.
+4. **Open app** is the middle of the wheel. It opens the window with your files loaded.
 5. Click anywhere outside the wheel, or press **Esc**, to close it.
 
-| You drag | Wheel shows | Also in the window | Suggested |
+| You drag | Wheel shows (the usual 8) | Also in the window | Suggested |
 |---|---|---|---|
-| Photos | JPEG, PNG, HEIC, WebP, TIFF, GIF, PDF | AVIF, BMP, ICO | JPEG, or PDF if already JPEG |
-| PDFs | JPEG, PNG, HEIC, TIFF, TXT | | JPEG |
-| Videos | MP4, MOV, GIF, M4A, MP3, WAV, MKV | WebM, FLAC | MP4, or MP3 if already MP4 |
-| Sound | M4A, MP3, WAV, FLAC, AIFF, OPUS | | MP3, or M4A if already MP3 |
-| Text and documents | PDF, DOCX, TXT, RTF, HTML, EPUB, MD | ODT | PDF |
-| Web pages | PDF, TXT (saved pages also DOCX, MD, EPUB, ODT, RTF) | | PDF |
+| Photos | JPEG, PNG, HEIC, WebP, TIFF, GIF, PDF, AVIF | BMP, ICO, JP2 (JPEG 2000), ICNS, TGA, and TXT, DOCX, MD (reads the words) | JPEG, or PDF if already JPEG |
+| PDFs | JPEG, PNG, DOCX, TXT, PPTX, XLSX, EPUB, MD | HEIC, TIFF, WebP, HTML, RTF, ODT, CSV | JPEG |
+| Videos | MP4, MOV, GIF, MP3, M4A, WAV, MKV, WebM | AVI, FLAC, AAC, OGG, OPUS, AIFF, animated WebP, PNG or JPEG still | MP4, or MP3 if already MP4 |
+| Sound | MP3, M4A, WAV, FLAC, AAC, AIFF, OGG, OPUS | ALAC, CAF, WMA | MP3, or M4A if already MP3 |
+| Text and documents | PDF, DOCX, TXT, RTF, HTML, EPUB, MD, ODT | PPTX, PNG, JPEG | PDF |
+| Spreadsheets (XLSX, CSV, TSV) | XLSX, CSV, PDF, HTML, JSON, TSV, MD, DOCX | TXT, ODT, RTF, EPUB, PPTX, PNG, JPEG | XLSX, or CSV if already XLSX |
+| Web pages | PDF, PNG, JPEG, TXT, DOCX, MD, EPUB, ODT | RTF, and HTML for addresses | PDF |
 
-The wheel has room for seven types plus **Open app**. The file's own type is left
-out, and mixed files only get **Open app**. The suggested type is a lighter blue
-when you hover over it.
+The wheel shows up to eight types around **Open app** in the middle. The file's
+own type is left out, and mixed files only get **Open app**. The suggested type is
+a lighter blue when you hover over it. Settings, Wheels lets you choose which
+types each kind of file shows.
 
 Photos can also come from AVIF, JPEG 2000, ICO, ICNS, TGA and SVG. Videos can come
 from MKV, WebM and AVI, and sound from FLAC, AIFF and OPUS (with FFmpeg).
+
+Some conversions are simpler than the original:
+
+- PDF to Word, ODT, RTF and HTML keeps the words and basic styling, not the exact
+  layout. Scanned pages are read with text recognition.
+- PDF to Excel, CSV and JSON puts each line in a row, split where the PDF has
+  columns.
+- PDF to PowerPoint makes one picture slide per page.
+- Mac icons (ICNS) are at most 512 pixels. CAF sound is lossless (Apple Lossless).
+- Pages, Keynote and Numbers are not supported.
 
 ### The file actions wheel
 
@@ -171,9 +185,11 @@ Settings, Wheels, and the two can never be the same key.
 - Settings, **Watched folders**: new files are converted into a `Converted`
   folder inside. Converter must be running.
 - Settings, **Recipes**: several steps as one button.
-- Settings, **Wheels**: turn each wheel on or off and pick its key.
-- Settings, **Sounds**: on or off, and the volume. They stay
-  silent when the Mac is muted or interface sounds are off.
+- Settings, **Wheels**: turn each wheel on or off, pick its key, and choose
+  which types the file type wheel shows for each kind of file.
+- Settings, **Sounds**: one row per moment, each with its own switch, sound,
+  preview and volume. They stay silent when the Mac is muted or interface sounds
+  are off.
 - Settings, **General**: bigger text, open at login, menu bar icon.
 
 ## Permissions
