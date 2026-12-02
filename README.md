@@ -28,7 +28,8 @@ Vision. FFmpeg, Pandoc and cwebp add extra formats when installed.
 - **Two radial wheels:** while dragging a file in Finder, tap Shift to pick a file
   type, or Command for file actions (AirDrop, Copy, Move, Copy Path, Terminal).
   Spring-animated, with a suggested type for each kind of file.
-- **Feels good to use:** the wheel holds on to a slice until you clearly move on,
+- **Feels good to use:** each wheel slice is its own tile, and the blue holds on
+  and stretches after the pointer before snapping to the next one,
   buttons sink in when pressed, and soft sounds (or the Mac's own) play on hover
   and on choosing. Sounds can be changed or turned off.
 - **Everyday tools:** shrink, combine, read text from pictures, make PDFs

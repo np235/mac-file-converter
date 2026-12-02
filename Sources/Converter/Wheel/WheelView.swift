@@ -83,6 +83,8 @@ final class WheelView: NSView {
     /// A choice has been made and the wheel is about to close.
     private var choosing = false
     private var pointer: CGPoint?
+    /// Until when the highlight is snapping across after letting go.
+    private var snapping = Date.distantPast
     private var timer: Timer?
     private var lastFrame = Date()
 
@@ -135,7 +137,9 @@ final class WheelView: NSView {
     }
 
     /// How far past its edge the highlighted slice holds on before letting go.
-    private var hold: CGFloat { min(step * 0.16, 0.13) }
+    /// About a quarter of the next slice: enough to feel it pull, not enough to
+    /// make the next one hard to reach.
+    private var hold: CGFloat { min(step * 0.27, 0.3) }
 
     /// The angle from the middle of a slice to a point, clockwise.
     private func offset(of point: CGPoint, from index: Int) -> CGFloat {
@@ -153,6 +157,9 @@ final class WheelView: NSView {
     private func select(_ index: Int?, quiet: Bool = false) {
         // Holds still once a choice is made.
         guard index != selected, !choosing || quiet else { return }
+        if selected != nil, index != nil, high.value - low.value > step * 1.08 {
+            snapping = Date().addingTimeInterval(0.3)
+        }
         selected = index
         words.snap(to: 0)
         words.target = 1
@@ -185,16 +192,25 @@ final class WheelView: NSView {
             strength.target = 0
             return animate()
         }
-        var goal = first + CGFloat(selected) * step
-        if let pointer, stickySlice(at: pointer) == selected, slices.count > 1 {
-            // Leans toward the pointer, and strains harder near the edge, like a magnet
-            // that is about to let go.
-            let off = offset(of: pointer, from: selected)
-            goal += off * 0.26 + (off < 0 ? -1 : 1) * max(0, abs(off) - step * 0.3) * 0.35
-        }
         let now = (low.value + high.value) / 2
         // The near way round, even across the bottom of the wheel.
-        goal = now + turn(from: now, to: goal)
+        let goal = now + turn(from: now, to: first + CGFloat(selected) * step)
+        var back = goal - step / 2, front = goal + step / 2
+        if let pointer, stickySlice(at: pointer) == selected, slices.count > 1 {
+            // Held on: the near edge stays put while the far edge stretches after the
+            // pointer, like pulling a piece of soft glass, until it lets go.
+            let off = offset(of: pointer, from: selected)
+            let reach = abs(off)
+            let lean = off * 0.12
+            let pull = max(0, reach - step * 0.22) * 0.62
+            if off >= 0 {
+                back += lean * 0.5
+                front += lean + pull
+            } else {
+                back += lean - pull
+                front += lean * 0.5
+            }
+        }
         if strength.value < 0.05 {
             // Appears as a drop that spreads out.
             low.snap(to: goal - step * 0.12)
@@ -203,10 +219,22 @@ final class WheelView: NSView {
         }
         lightness.target = slices[selected].isSuggested ? 1 : 0
         let forward = goal >= now
-        low.stiffness = forward ? 190 : 430
-        high.stiffness = forward ? 430 : 190
-        low.target = goal - step / 2
-        high.target = goal + step / 2
+        if Date() < snapping {
+            // Just let go of a stretched slice: the edge left behind snaps across
+            // quickly and the front settles, so it lands with a little bounce.
+            low.stiffness = forward ? 620 : 300
+            high.stiffness = forward ? 300 : 620
+        } else if pointer != nil, abs(goal - now) < step * 0.3 {
+            // Following the pointer within a slice: both edges keep up.
+            low.stiffness = 480
+            high.stiffness = 480
+        } else {
+            // Gliding to another slice: the front is quicker, so it flows like liquid.
+            low.stiffness = forward ? 190 : 430
+            high.stiffness = forward ? 430 : 190
+        }
+        low.target = back
+        high.target = front
         strength.target = 1
         animate()
     }
@@ -311,19 +339,7 @@ final class WheelView: NSView {
 
         drawGlow(context, dark: dark)
 
-        // Hairlines between the choices.
-        if slices.count > 1 {
-            let lines = NSBezierPath()
-            for index in slices.indices {
-                let edge = middle(of: index) + step / 2
-                lines.move(to: point(inner + 8, edge))
-                lines.line(to: point(outer - 10, edge))
-            }
-            NSColor.labelColor.withAlphaComponent(0.12).setStroke()
-            lines.lineWidth = 1
-            lines.lineCapStyle = .round
-            lines.stroke()
-        }
+        drawTiles(dark: dark)
 
         drawHighlight(context)
 
@@ -372,6 +388,34 @@ final class WheelView: NSView {
               in: NSRect(x: centre.x - 52, y: centre.y - 36 - rise, width: 104, height: 28))
     }
 
+    /// Each choice sits on its own pale tile, with clear space round it. No colour:
+    /// blue only comes with the pointer.
+    private func drawTiles(dark: Bool) {
+        guard slices.count > 1 else { return }
+        let fill = dark ? NSColor.white.withAlphaComponent(0.07) : NSColor.white.withAlphaComponent(0.42)
+        let edge = dark ? NSColor.white.withAlphaComponent(0.13) : NSColor.black.withAlphaComponent(0.07)
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        for index in slices.indices {
+            let at = first + CGFloat(index) * step
+            let tile = drop(from: at - step / 2, to: at + step / 2)
+            context.saveGState()
+            context.beginTransparencyLayer(auxiliaryInfo: nil)
+            // A hairline round the edge: drawn a touch bigger, then the tile replaces
+            // all but its outer rim.
+            tile.lineWidth = Self.corner * 2 + 1.5
+            edge.setStroke()
+            tile.stroke()
+            context.setBlendMode(.copy)
+            tile.lineWidth = Self.corner * 2
+            fill.setFill()
+            fill.setStroke()
+            tile.fill()
+            tile.stroke()
+            context.endTransparencyLayer()
+            context.restoreGState()
+        }
+    }
+
     private func coverage(_ index: Int) -> CGFloat {
         let shown = max(0, min(1, strength.value))
         if slices.count == 1 { return shown }
@@ -408,13 +452,16 @@ final class WheelView: NSView {
     private static let blue = NSColor(srgbRed: 0.0, green: 0.40, blue: 0.90, alpha: 1)
     private static let lightBlue = NSColor(srgbRed: 0.34, green: 0.72, blue: 1.0, alpha: 1)
     private static let corner: CGFloat = 11
+    /// Half the clear space between two tiles.
+    private static let gap: CGFloat = 5
 
     /// A slice-shaped drop. Angles are clockwise from the top. Stroke it with a
     /// round line twice the corner size wide to round it off.
-    private func drop(from start: CGFloat, to end: CGFloat, swelling: CGFloat = 0) -> NSBezierPath {
+    private func drop(from start: CGFloat, to end: CGFloat, swelling: CGFloat = 0,
+                      thinning: CGFloat = 0) -> NSBezierPath {
         let corner = Self.corner
-        let near = inner + 3 + corner
-        let far = min(outer - 3 - corner, outer - 7 - corner + swelling)
+        let near = inner + 4 + corner + thinning * 0.4
+        let far = min(outer - 4 - corner, outer - 8 - corner + swelling) - thinning * 0.6
         let path: NSBezierPath
         if slices.count == 1 {
             path = circle(far)
@@ -424,8 +471,8 @@ final class WheelView: NSView {
             let at = .pi / 2 - (start + end) / 2
             let half = max(0, end - start) / 2
             // Narrower in angle further in, so the gaps between slices stay even.
-            let wide = max(0.002, half - (corner + 3) / far)
-            let narrow = max(0.001, half - (corner + 3) / near)
+            let wide = max(0.002, half - (corner + Self.gap) / far)
+            let narrow = max(0.001, half - (corner + Self.gap) / near)
             path = NSBezierPath()
             path.appendArc(withCenter: centre, radius: far, startAngle: degrees(at + wide),
                            endAngle: degrees(at - wide), clockwise: true)
@@ -461,9 +508,13 @@ final class WheelView: NSView {
         // Pressed in: a little smaller and deeper blue, with a tighter glow.
         let colour = mix(mix(Self.blue, Self.lightBlue, lightness.value), .black, 0.14 * pressed)
         let squeeze = step * 0.03 * pressed
+        // Stretched longer than a slice, it gets thinner, like pulled toffee.
+        let stretch = max(0, (high.value - low.value) / step - 1)
+        let thinning = min(14, stretch * 26)
         context.saveGState()
         context.setShadow(offset: .zero, blur: 16 - 7 * pressed, color: colour.withAlphaComponent(0.75).cgColor)
-        paint(drop(from: low.value + squeeze, to: high.value - squeeze, swelling: swell.value - 6 * pressed),
+        paint(drop(from: low.value + squeeze, to: high.value - squeeze, swelling: swell.value - 6 * pressed,
+                   thinning: thinning),
               colour, alpha: shown)
         context.restoreGState()
     }
