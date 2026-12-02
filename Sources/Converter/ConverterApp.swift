@@ -132,7 +132,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .environmentObject(model.settings)
                 .frame(minWidth: 560, minHeight: 600)
                 .glassWindow()
-            mainWindow = makeWindow("Converter", view, size: NSSize(width: 640, height: 720), resizable: true)
+            mainWindow = makeWindow("Converter", view, size: NSSize(width: 640, height: 720),
+                                    minSize: NSSize(width: 560, height: 600))
         }
         present(mainWindow)
     }
@@ -142,16 +143,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let view = SettingsView(settings: model.settings)
                 .environmentObject(model)
                 .glassWindow()
-            settingsWindow = makeWindow("Converter Settings", view, size: NSSize(width: 600, height: 480),
-                                        resizable: false)
+            settingsWindow = makeWindow("Converter Settings", view, size: NSSize(width: 680, height: 560),
+                                        minSize: NSSize(width: 620, height: 500))
         }
         present(settingsWindow)
     }
 
     private func makeWindow<Content: View>(_ title: String, _ view: Content, size: NSSize,
-                                           resizable: Bool) -> NSWindow {
-        var style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable]
-        if resizable { style.insert(.resizable) }
+                                           minSize: NSSize) -> NSWindow {
+        let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: style,
                               backing: .buffered, defer: false)
         window.title = title
@@ -168,9 +168,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: view)
         window.setContentSize(size)
-        if resizable { window.contentMinSize = NSSize(width: 560, height: 600) }
+        window.contentMinSize = minSize
         window.center()
         window.setFrameAutosaveName(title)
+        // A size saved by an older version may be too small now.
+        let saved = window.contentRect(forFrameRect: window.frame).size
+        if saved.width < minSize.width || saved.height < minSize.height {
+            window.setContentSize(NSSize(width: max(saved.width, size.width), height: max(saved.height, size.height)))
+            window.center()
+        }
         return window
     }
 

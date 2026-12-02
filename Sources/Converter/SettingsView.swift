@@ -19,21 +19,35 @@ struct SettingsView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             // A set width: left alone, the tab bar runs to the window's edges.
-            .frame(width: 470)
+            .frame(width: 500)
 
             Group {
                 switch page {
-                case .general: GeneralSettings(settings: settings)
-                case .wheel: WheelSettings(settings: settings)
-                case .sounds: SoundSettings(settings: settings)
+                case .general: Scrolling { GeneralSettings(settings: settings) }
+                case .wheel: Scrolling { WheelSettings(settings: settings) }
+                case .sounds: Scrolling { SoundSettings(settings: settings) }
+                // These have their own scrolling list, which takes up the spare room.
                 case .recipes: RecipeSettings(settings: settings)
                 case .folders: FolderSettings(settings: settings)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .padding(20)
-        .frame(width: 600, height: 480)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 20)
+        .frame(minWidth: 620, maxWidth: .infinity, minHeight: 500, maxHeight: .infinity)
+    }
+}
+
+/// Scrolls a page that is taller than the window, so nothing is cut off.
+private struct Scrolling<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ScrollView(.vertical) {
+            content.frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollIndicators(.automatic)
     }
 }
 
