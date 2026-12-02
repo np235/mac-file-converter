@@ -54,7 +54,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.fileAction = { [weak self] action, urls in self?.fileActions.perform(action, on: urls) }
         let settings = model.settings
         Sounds.shared.isOn = { settings.soundsOn }
-        Sounds.shared.style = { settings.soundStyle }
         Sounds.shared.volume = { settings.soundVolume }
     }
 

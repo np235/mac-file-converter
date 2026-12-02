@@ -144,18 +144,6 @@ private struct SoundSettings: View {
         VStack(alignment: .leading, spacing: 12) {
             Toggle("Play sounds", isOn: $settings.soundsOn)
             Note("A soft tick as the pointer moves onto a choice, and a sound when you choose.")
-            Picker("Sound", selection: $settings.soundStyle) {
-                ForEach(SoundStyle.allCases) { style in
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(style.title)
-                        Text(style.detail).appFont(.small).foregroundStyle(.secondary)
-                    }
-                    .tag(style)
-                }
-            }
-            .pickerStyle(.radioGroup)
-            .fixedSize()
-            .disabled(!settings.soundsOn)
             HStack {
                 Text("Volume")
                 Image(systemName: "speaker.fill").foregroundStyle(.secondary).accessibilityHidden(true)
@@ -166,8 +154,8 @@ private struct SoundSettings: View {
             }
             .disabled(!settings.soundsOn)
             HStack {
-                Button("Hear the tick") { Sounds.shared.play(.hover, style: settings.soundStyle, force: true) }
-                Button("Hear the choose sound") { Sounds.shared.play(.confirm, style: settings.soundStyle, force: true) }
+                Button("Hear the tick") { Sounds.shared.play(.hover, force: true) }
+                Button("Hear the choose sound") { Sounds.shared.play(.confirm, force: true) }
             }
             Divider()
             Note("Sounds stay silent while your Mac is muted, or when “Play user interface sound effects” is off in System Settings > Sound. On a Force Touch trackpad you also feel a light tap.")

@@ -27,7 +27,6 @@ final class AppSettings: ObservableObject {
         }
     }
     @Published var soundsOn: Bool { didSet { store.set(soundsOn, forKey: "soundsOn") } }
-    @Published var soundStyle: SoundStyle { didSet { store.set(soundStyle.rawValue, forKey: "soundStyle") } }
     /// 0 to 1.
     @Published var soundVolume: Double { didSet { store.set(soundVolume, forKey: "soundVolume") } }
     @Published var terminal: TerminalApp { didSet { store.set(terminal.rawValue, forKey: "terminal") } }
@@ -47,7 +46,8 @@ final class AppSettings: ObservableObject {
         actionsKey = WheelKey.distinct(keep: wheel,
                                        other: store.string(forKey: "actionsKey").flatMap(WheelKey.init) ?? .command)
         soundsOn = store.bool(forKey: "soundsOn")
-        soundStyle = store.string(forKey: "soundStyle").flatMap(SoundStyle.init) ?? .soft
+        // There used to be a choice of sounds.
+        store.removeObject(forKey: "soundStyle")
         soundVolume = min(1, max(0, store.double(forKey: "soundVolume")))
         terminal = store.string(forKey: "terminal").flatMap(TerminalApp.init) ?? .terminal
         recipes = Self.load("recipes") ?? []

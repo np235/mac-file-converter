@@ -30,8 +30,8 @@ Vision. FFmpeg, Pandoc and cwebp add extra formats when installed.
   Spring-animated, with a suggested type for each kind of file.
 - **Feels good to use:** each wheel slice is its own tile, and the blue holds on
   and stretches after the pointer before snapping to the next one,
-  buttons sink in when pressed, and soft sounds (or the Mac's own) play on hover
-  and on choosing. Sounds can be changed or turned off.
+  buttons sink in when pressed, and a soft tick (on hover) and pop (on
+  choosing) play quietly. They can be turned down or off.
 - **Everyday tools:** shrink, combine, read text from pictures, make PDFs
   searchable, crop and rotate, black out private parts, remove hidden details,
   suggest file names.
@@ -172,7 +172,7 @@ Settings, Wheels, and the two can never be the same key.
   folder inside. Converter must be running.
 - Settings, **Recipes**: several steps as one button.
 - Settings, **Wheels**: turn each wheel on or off and pick its key.
-- Settings, **Sounds**: on or off, four sound sets, and the volume. They stay
+- Settings, **Sounds**: on or off, and the volume. They stay
   silent when the Mac is muted or interface sounds are off.
 - Settings, **General**: bigger text, open at login, menu bar icon.
 

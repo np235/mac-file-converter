@@ -1,38 +1,6 @@
 import AppKit
 import AVFoundation
 
-/// The sets of sounds to choose from in Settings.
-enum SoundStyle: String, CaseIterable, Identifiable {
-    case soft, glass, macTink, macPop
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .soft: return "Soft click"
-        case .glass: return "Glass tap"
-        case .macTink: return "Mac sounds: Tink and Pop"
-        case .macPop: return "Mac sounds: Pop and Glass"
-        }
-    }
-
-    var detail: String {
-        switch self {
-        case .soft: return "Made by Converter. A muted tick and a round pop."
-        case .glass: return "Made by Converter. A bright tap and a little chime."
-        case .macTink, .macPop: return "The Mac's own sounds."
-        }
-    }
-
-    /// For the Mac's own sounds: the file names in /System/Library/Sounds.
-    fileprivate var systemNames: (hover: String, confirm: String)? {
-        switch self {
-        case .macTink: return ("Tink", "Pop")
-        case .macPop: return ("Pop", "Glass")
-        default: return nil
-        }
-    }
-}
-
 /// Which app "Terminal" opens.
 enum TerminalApp: String, CaseIterable, Identifiable {
     case terminal, iTerm
@@ -69,14 +37,15 @@ final class Sounds {
 
     /// Read from Settings each time, so changes apply at once.
     var isOn: () -> Bool = { true }
-    var style: () -> SoundStyle = { .soft }
     var volume: () -> Double = { 0.5 }
 
     private let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2)!
     private var engine: AVAudioEngine?
     private var players: [AVAudioPlayerNode] = []
     private var nextPlayer = 0
-    private var buffers: [SoundStyle: (hover: AVAudioPCMBuffer, confirm: AVAudioPCMBuffer)] = [:]
+    /// A soft tick and a round pop, made once and kept.
+    private lazy var tick = softTick()
+    private lazy var pop = softPop()
     private var lastPlayed: [Kind: Date] = [:]
     private var lastFailure: Date?
     private var idle: Timer?
@@ -94,22 +63,23 @@ final class Sounds {
     /// Loads the sounds early, so the first one isn't late.
     func prepare() {
         guard isOn() else { return }
-        _ = sounds(for: style())
+        _ = tick
+        _ = pop
     }
 
-    func play(_ kind: Kind, style chosen: SoundStyle? = nil, force: Bool = false) {
+    func play(_ kind: Kind, force: Bool = false) {
         guard force || (isOn() && interfaceSoundsAllowed) else { return }
         let now = Date()
         // Never a burst of sounds, however fast the pointer moves.
         let gap = kind == .hover ? 0.045 : 0.12
         if let last = lastPlayed[kind], now.timeIntervalSince(last) < gap { return }
         lastPlayed[kind] = now
-        guard let set = sounds(for: chosen ?? style()), let engine = runningEngine() else { return }
+        guard let engine = runningEngine() else { return }
         let player = players[nextPlayer]
         nextPlayer = (nextPlayer + 1) % players.count
         // Hover sounds are softer than the sound of choosing.
         player.volume = Float(max(0, min(1, volume()))) * (kind == .hover ? 0.32 : 0.6)
-        player.scheduleBuffer(kind == .hover ? set.hover : set.confirm, at: nil, options: .interrupts)
+        player.scheduleBuffer(kind == .hover ? tick : pop, at: nil, options: .interrupts)
         if engine.isRunning { player.play() }
         playedCount += 1
         stayAwake()
@@ -172,71 +142,7 @@ final class Sounds {
     // MARK: - Making the sounds
 
     /// One sound, for checks and for saving samples.
-    func buffer(_ kind: Kind, style: SoundStyle) -> AVAudioPCMBuffer? {
-        sounds(for: style).map { kind == .hover ? $0.hover : $0.confirm }
-    }
-
-    private func sounds(for style: SoundStyle) -> (hover: AVAudioPCMBuffer, confirm: AVAudioPCMBuffer)? {
-        if let found = buffers[style] { return found }
-        let made: (AVAudioPCMBuffer, AVAudioPCMBuffer)?
-        if let names = style.systemNames {
-            if let hover = load(names.hover), let confirm = load(names.confirm) {
-                made = (hover, confirm)
-            } else {
-                made = nil
-            }
-        } else {
-            made = style == .soft ? (softTick(), softPop()) : (glassTap(), glassChime())
-        }
-        guard let made else { return nil }
-        buffers[style] = (made.0, made.1)
-        return buffers[style]
-    }
-
-    private func load(_ name: String) -> AVAudioPCMBuffer? {
-        let url = URL(fileURLWithPath: "/System/Library/Sounds/\(name).aiff")
-        guard let file = try? AVAudioFile(forReading: url),
-              let source = AVAudioPCMBuffer(pcmFormat: file.processingFormat,
-                                            frameCapacity: AVAudioFrameCount(file.length)),
-              (try? file.read(into: source)) != nil,
-              let converter = AVAudioConverter(from: file.processingFormat, to: format) else { return nil }
-        let ratio = format.sampleRate / file.processingFormat.sampleRate
-        guard let output = AVAudioPCMBuffer(pcmFormat: format,
-                                            frameCapacity: AVAudioFrameCount(Double(source.frameLength) * ratio) + 1024)
-        else { return nil }
-        var given = false
-        var error: NSError?
-        converter.convert(to: output, error: &error) { _, status in
-            if given {
-                status.pointee = .endOfStream
-                return nil
-            }
-            given = true
-            status.pointee = .haveData
-            return source
-        }
-        guard error == nil, output.frameLength > 0 else { return nil }
-        trimSilence(output)
-        return output
-    }
-
-    /// The Mac's sound files end in a long quiet tail. Cutting it keeps quick sounds quick.
-    private func trimSilence(_ buffer: AVAudioPCMBuffer) {
-        guard let channels = buffer.floatChannelData else { return }
-        let count = Int(buffer.frameLength)
-        var last = 0
-        for frame in 0..<count where abs(channels[0][frame]) > 0.003 || abs(channels[1][frame]) > 0.003 {
-            last = frame
-        }
-        let keep = min(count, last + Int(format.sampleRate * 0.01))
-        let fade = min(keep, Int(format.sampleRate * 0.008))
-        for frame in (keep - fade)..<keep {
-            let gain = Float(keep - frame) / Float(fade)
-            channels[0][frame] *= gain
-            channels[1][frame] *= gain
-        }
-        buffer.frameLength = AVAudioFrameCount(max(1, keep))
-    }
+    func buffer(_ kind: Kind) -> AVAudioPCMBuffer { kind == .hover ? tick : pop }
 
     /// Fills a buffer from a function of time in seconds, gently faded in and out.
     private func synth(seconds: Double, _ wave: (Double) -> Double) -> AVAudioPCMBuffer {
@@ -269,24 +175,6 @@ final class Sounds {
         synth(seconds: 0.14) { t in
             let phase = 2 * .pi * (520 * t + 2_400 * t * t)
             return 0.6 * sin(phase) * exp(-t / 0.045) + 0.25 * sin(2 * .pi * 180 * t) * exp(-t / 0.02)
-        }
-    }
-
-    private func glassTap() -> AVAudioPCMBuffer {
-        // A bright tap with a bell-like ring.
-        synth(seconds: 0.06) { t in
-            0.4 * sin(2 * .pi * 2_637 * t) * exp(-t / 0.012)
-                + 0.2 * sin(2 * .pi * 3_951 * t) * exp(-t / 0.008)
-        }
-    }
-
-    private func glassChime() -> AVAudioPCMBuffer {
-        // Two notes a fifth apart, the second just after the first.
-        synth(seconds: 0.32) { t in
-            let first = 0.4 * sin(2 * .pi * 1_319 * t) * exp(-t / 0.09)
-            let later = max(0, t - 0.055)
-            let second = t < 0.055 ? 0 : 0.35 * sin(2 * .pi * 1_976 * later) * exp(-later / 0.11)
-            return first + second
         }
     }
 }
