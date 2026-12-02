@@ -59,11 +59,15 @@ struct ChooseView: View {
         }
     }
 
-    /// One pane with a row for each job.
+    /// Files on disk can also be shared, copied or moved as they are.
+    private var hasFiles: Bool { batch.urls.contains(where: \.isFileURL) }
+    private static let actionsID = "file-actions"
+
+    /// One pane with a row for each job, then the file actions.
     @ViewBuilder
     private var tools: some View {
         let groups = Engine.toolGroups(for: batch)
-        if !groups.isEmpty {
+        if !groups.isEmpty || hasFiles {
             VStack(alignment: .leading, spacing: 10) {
                 SectionTitle("Tools")
                 VStack(spacing: 0) {
@@ -71,9 +75,23 @@ struct ChooseView: View {
                         if group.id != groups.first?.id {
                             Divider().padding(.leading, 62)
                         }
-                        ToolRow(group: group, isOpen: open == group.id) { press(group) }
+                        ToolRow(title: group.title, detail: group.detail, symbol: group.symbol,
+                                runsStraightAway: group.runsStraightAway, isOpen: open == group.id) { press(group) }
                         if open == group.id {
                             choices(group)
+                                .padding(.leading, 62)
+                                .padding(.trailing, 14)
+                                .padding(.bottom, 14)
+                                .transition(.opacity)
+                        }
+                    }
+                    if hasFiles {
+                        if !groups.isEmpty { Divider().padding(.leading, 62) }
+                        ToolRow(title: "File actions", detail: "AirDrop, copy, move, or open in Terminal",
+                                symbol: "ellipsis.circle", runsStraightAway: false,
+                                isOpen: open == Self.actionsID) { toggle(Self.actionsID) }
+                        if open == Self.actionsID {
+                            fileActions
                                 .padding(.leading, 62)
                                 .padding(.trailing, 14)
                                 .padding(.bottom, 14)
@@ -83,6 +101,26 @@ struct ChooseView: View {
                 }
                 .glassCard(22)
             }
+        }
+    }
+
+    private var fileActions: some View {
+        GlassGroup {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 118), spacing: 8)], spacing: 8) {
+                ForEach(FileAction.allCases) { action in
+                    Chip(title: action.title, symbol: action.symbol) {
+                        model.fileAction(action, batch.urls)
+                    }
+                    .help(action.detail)
+                }
+            }
+        }
+    }
+
+    private func toggle(_ id: String) {
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
+            open = open == id ? nil : id
+            showCustom = false
         }
     }
 
@@ -103,10 +141,7 @@ struct ChooseView: View {
         if group.runsStraightAway {
             model.select(group.tools[0], on: batch)
         } else {
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
-                open = open == group.id ? nil : group.id
-                showCustom = false
-            }
+            toggle(group.id)
         }
     }
 }
@@ -125,19 +160,25 @@ struct SectionTitle: View {
 
 /// A job: icon, name, and either an arrow (does it) or a chevron (shows choices).
 private struct ToolRow: View {
-    let group: ToolGroup
+    let title: String
+    let detail: String
+    let symbol: String
+    let runsStraightAway: Bool
     let isOpen: Bool
     let action: () -> Void
 
     @State private var hovering = false
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            Feedback.confirm()
+            action()
+        } label: {
             HStack(spacing: 14) {
-                IconBadge(symbol: group.symbol, size: 34)
+                IconBadge(symbol: symbol, size: 34)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(group.title).appFont(.large, weight: .semibold)
-                    Text(group.detail)
+                    Text(title).appFont(.large, weight: .semibold)
+                    Text(detail)
                         .appFont(.small)
                         .foregroundStyle(.secondary)
                 }
@@ -146,7 +187,7 @@ private struct ToolRow: View {
                 Image(systemName: "chevron.right")
                     .foregroundStyle(hovering || isOpen ? Color.brand : Color.secondary)
                     .rotationEffect(.degrees(isOpen ? 90 : 0))
-                    .opacity(group.runsStraightAway && !hovering ? 0.5 : 1)
+                    .opacity(runsStraightAway && !hovering ? 0.5 : 1)
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, 14)
@@ -158,10 +199,11 @@ private struct ToolRow: View {
             )
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle(depth: 0.985))
+        .magnetic(1.5)
         .animation(.easeOut(duration: 0.15), value: hovering)
         .onHover { hovering = $0 }
-        .accessibilityValue(group.runsStraightAway ? "" : isOpen ? "Open" : "Closed")
+        .accessibilityValue(runsStraightAway ? "" : isOpen ? "Open" : "Closed")
     }
 }
 
@@ -233,6 +275,7 @@ extension ChoiceGrid where Extra == EmptyView {
 /// A small capsule button. Large ones are glass; small ones sit on a glass pane already.
 private struct Chip: View {
     let title: String
+    var symbol: String?
     var large = false
     var chosen = false
     let action: () -> Void
@@ -240,11 +283,15 @@ private struct Chip: View {
     @State private var hovering = false
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            Feedback.confirm()
+            action()
+        } label: {
             label
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle())
         .scaleEffect(hovering ? 1.04 : 1)
+        .magnetic(large ? 3 : 2)
         .animation(.spring(response: 0.28, dampingFraction: 0.65), value: hovering)
         .onHover { hovering = $0 }
     }
@@ -252,7 +299,10 @@ private struct Chip: View {
     @ViewBuilder
     private var label: some View {
         let lit = hovering || chosen
-        let text = Text(title)
+        let text = HStack(spacing: 5) {
+            if let symbol { Image(systemName: symbol).accessibilityHidden(true) }
+            Text(title)
+        }
             .appFont(large ? .large : .body, weight: .semibold)
             .lineLimit(1)
             .minimumScaleFactor(0.75)

@@ -1,4 +1,5 @@
 import AppKit
+import ConverterEngine
 import SwiftUI
 
 /// The first screen: one big drop zone.
@@ -6,6 +7,8 @@ struct DropView: View {
     @EnvironmentObject private var model: AppModel
     let isTargeted: Bool
 
+    /// Worked out once: how many type-to-type changes this Mac can make.
+    @State private var routes = Engine.conversionRoutes().count
     @State private var showAddressField = false
     @State private var address = ""
     @FocusState private var addressFocused: Bool
@@ -29,6 +32,10 @@ struct DropView: View {
                     Text("or click to choose one")
                         .appFont(.large)
                         .foregroundStyle(.secondary)
+                    Text("\(routes) conversions, all on this Mac")
+                        .appFont(.small)
+                        .foregroundStyle(.tertiary)
+                        .padding(.top, 6)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .glassCard(36, active: isTargeted, interactive: true)

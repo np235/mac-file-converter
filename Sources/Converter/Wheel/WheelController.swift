@@ -6,33 +6,42 @@ private final class WheelPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
 
-/// Shows the wheel of file types at the pointer.
+/// Shows a wheel at the pointer: file types, or file actions.
 @MainActor
 final class WheelController {
     private let model: AppModel
     private let runner: QuickRunner
+    private let actions: FileActionRunner
     private let view = WheelView(frame: NSRect(x: 0, y: 0, width: WheelView.side, height: WheelView.side))
     private var panel: NSPanel?
     private var urls: [URL] = []
+    private(set) var mode = WheelMode.convert
     private var closing = false
     private var clickMonitors: [Any] = []
 
-    init(model: AppModel, runner: QuickRunner) {
+    init(model: AppModel, runner: QuickRunner, actions: FileActionRunner) {
         self.model = model
         self.runner = runner
+        self.actions = actions
         view.close = { [weak self] in self?.close() }
     }
 
     var isOpen: Bool { panel?.isVisible == true && !closing }
 
-    func show(for urls: [URL], at point: CGPoint = NSEvent.mouseLocation) {
-        // Tapping the key again leaves the wheel as it is.
-        if isOpen && urls == self.urls { return }
+    /// The wheel itself, for checks.
+    var wheelView: WheelView { view }
+
+    func show(for urls: [URL], mode: WheelMode = .convert, at point: CGPoint = NSEvent.mouseLocation) {
+        // Tapping the key again leaves the wheel as it is. The other key swaps wheels in place.
+        if isOpen && urls == self.urls && mode == self.mode { return }
         self.urls = urls
-        let (slices, heading) = content(for: urls)
+        self.mode = mode
+        let (slices, heading) = mode == .convert ? content(for: urls) : actionContent(for: urls)
         let panel = self.panel ?? makePanel()
         self.panel = panel
-        view.show(slices, heading: heading, urls: urls)
+        Sounds.shared.prepare()
+        view.show(slices, heading: heading, urls: urls,
+                  label: mode == .convert ? "File type wheel" : "File actions wheel")
 
         let appearing = !isOpen
         if appearing {
@@ -154,12 +163,23 @@ final class WheelController {
         guard batches.count == 1, let batch = batches.first else { return ([open], "Mixed files") }
 
         let suggested = Engine.suggestedFormat(for: batch)?.id
-        let slices = Engine.formatChoices(for: batch).map { goal in
+        let slices = Engine.wheelChoices(for: batch).map { goal in
             var choice = slice(goal, batch)
             choice.isSuggested = goal.id == suggested
             return choice
         }
         return (slices + [open], batch.kind.title(count: batch.urls.count).capitalizedFirst)
+    }
+
+    /// AirDrop, Copy, Move, Copy Path and Terminal. They work on anything.
+    func actionContent(for urls: [URL]) -> ([WheelSlice], String) {
+        let slices = FileAction.allCases.map { action in
+            WheelSlice(title: action.title, symbol: action.symbol, detail: action.detail) { [weak self] dropped in
+                self?.actions.perform(action, on: dropped)
+            }
+        }
+        let heading = urls.count == 1 ? urls[0].lastPathComponent : "\(urls.count) items"
+        return (slices, heading)
     }
 
     /// Goes straight to the window with these files loaded.

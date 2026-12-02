@@ -50,7 +50,7 @@ private struct HistoryRow: View {
             Spacer()
             Button("Show") { model.reveal(files) }
             Button("Undo") { model.undo(entry) }
-                .help(!entry.renames.isEmpty ? "Put the old names back"
+                .help(!entry.renames.isEmpty ? "Put them back as they were"
                       : entry.binned?.isEmpty == false ? "Bring back the original and remove the new file"
                       : "Move these new files to the Trash")
         }

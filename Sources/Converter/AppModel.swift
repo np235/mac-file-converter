@@ -55,6 +55,8 @@ final class AppModel: ObservableObject {
     }()
     /// Brings the main window forward.
     var showWindow: () -> Void = {}
+    /// AirDrop, Copy, Move, Copy Path or Terminal.
+    var fileAction: (FileAction, [URL]) -> Void = { _, _ in }
 
     private var job: Task<Void, Never>?
 
@@ -242,6 +244,13 @@ final class AppModel: ObservableObject {
         } else {
             NSWorkspace.shared.activateFileViewerSelecting(existing)
         }
+    }
+
+    /// Files on the screen were moved, so it follows them.
+    func filesMoved(_ moves: [(from: URL, to: URL)]) {
+        guard case .choose(let batch) = screen, !moves.isEmpty else { return }
+        let urls = batch.urls.map { url in moves.first { $0.from == url }?.to ?? url }
+        screen = .choose(Batch(kind: batch.kind, urls: urls))
     }
 
     func undo(_ entry: HistoryEntry) {

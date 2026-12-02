@@ -2,30 +2,6 @@ import ConverterEngine
 import ServiceManagement
 import SwiftUI
 
-/// The key that opens the wheel.
-enum WheelKey: String, CaseIterable, Identifiable {
-    case shift, command, control, option
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .shift: return "⇧ Shift"
-        case .command: return "⌘ Command"
-        case .control: return "⌃ Control"
-        case .option: return "⌥ Option"
-        }
-    }
-
-    var flag: CGEventFlags {
-        switch self {
-        case .shift: return .maskShift
-        case .command: return .maskCommand
-        case .control: return .maskControl
-        case .option: return .maskAlternate
-        }
-    }
-}
-
 /// Choices that are remembered between launches.
 @MainActor
 final class AppSettings: ObservableObject {
@@ -34,16 +10,46 @@ final class AppSettings: ObservableObject {
     @Published var bigText: Bool { didSet { store.set(bigText, forKey: "bigText") } }
     @Published var menuBarIcon: Bool { didSet { store.set(menuBarIcon, forKey: "menuBarIcon") } }
     @Published var wheelEnabled: Bool { didSet { store.set(wheelEnabled, forKey: "wheelEnabled") } }
-    @Published var wheelKey: WheelKey { didSet { store.set(wheelKey.rawValue, forKey: "wheelKey") } }
+    /// Opens the wheel of file types.
+    @Published var wheelKey: WheelKey {
+        didSet {
+            // Two wheels on one key: the other wheel takes this one's old key.
+            if actionsKey == wheelKey { actionsKey = WheelKey.distinct(keep: wheelKey, other: oldValue) }
+            store.set(wheelKey.rawValue, forKey: "wheelKey")
+        }
+    }
+    @Published var actionsEnabled: Bool { didSet { store.set(actionsEnabled, forKey: "actionsEnabled") } }
+    /// Opens the wheel of file actions.
+    @Published var actionsKey: WheelKey {
+        didSet {
+            if wheelKey == actionsKey { wheelKey = WheelKey.distinct(keep: actionsKey, other: oldValue) }
+            store.set(actionsKey.rawValue, forKey: "actionsKey")
+        }
+    }
+    @Published var soundsOn: Bool { didSet { store.set(soundsOn, forKey: "soundsOn") } }
+    @Published var soundStyle: SoundStyle { didSet { store.set(soundStyle.rawValue, forKey: "soundStyle") } }
+    /// 0 to 1.
+    @Published var soundVolume: Double { didSet { store.set(soundVolume, forKey: "soundVolume") } }
+    @Published var terminal: TerminalApp { didSet { store.set(terminal.rawValue, forKey: "terminal") } }
     @Published var recipes: [Recipe] { didSet { save(recipes, "recipes") } }
     @Published var watchRules: [WatchRule] { didSet { save(watchRules, "watchRules") } }
 
     init() {
-        store.register(defaults: ["menuBarIcon": true, "wheelEnabled": true])
+        store.register(defaults: ["menuBarIcon": true, "wheelEnabled": true, "actionsEnabled": true,
+                                  "soundsOn": true, "soundVolume": 0.5])
         bigText = store.bool(forKey: "bigText")
         menuBarIcon = store.bool(forKey: "menuBarIcon")
         wheelEnabled = store.bool(forKey: "wheelEnabled")
-        wheelKey = store.string(forKey: "wheelKey").flatMap(WheelKey.init) ?? .shift
+        let wheel = store.string(forKey: "wheelKey").flatMap(WheelKey.init) ?? .shift
+        wheelKey = wheel
+        actionsEnabled = store.bool(forKey: "actionsEnabled")
+        // An old setting may already use Command for the file type wheel.
+        actionsKey = WheelKey.distinct(keep: wheel,
+                                       other: store.string(forKey: "actionsKey").flatMap(WheelKey.init) ?? .command)
+        soundsOn = store.bool(forKey: "soundsOn")
+        soundStyle = store.string(forKey: "soundStyle").flatMap(SoundStyle.init) ?? .soft
+        soundVolume = min(1, max(0, store.double(forKey: "soundVolume")))
+        terminal = store.string(forKey: "terminal").flatMap(TerminalApp.init) ?? .terminal
         recipes = Self.load("recipes") ?? []
         watchRules = Self.load("watchRules") ?? []
     }

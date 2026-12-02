@@ -39,7 +39,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var mainWindow: NSWindow?
     private var settingsWindow: NSWindow?
     private lazy var runner = QuickRunner(model: model)
-    private lazy var wheel = WheelController(model: model, runner: runner)
+    private lazy var fileActions = FileActionRunner(model: model, runner: runner)
+    private lazy var wheel = WheelController(model: model, runner: runner, actions: fileActions)
     private let dragWatcher = DragWatcher()
     private let folderWatcher = FolderWatcher()
     private var folderTimer: Timer?
@@ -50,6 +51,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Theme.useBlueControls()
         super.init()
         model.showWindow = { [weak self] in self?.showWindow() }
+        model.fileAction = { [weak self] action, urls in self?.fileActions.perform(action, on: urls) }
+        let settings = model.settings
+        Sounds.shared.isOn = { settings.soundsOn }
+        Sounds.shared.style = { settings.soundStyle }
+        Sounds.shared.volume = { settings.soundVolume }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -64,20 +70,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             history: { [weak self] in self?.model.showHistory() },
             settings: { [weak self] in self?.showSettings() }))
 
-        dragWatcher.key = { [weak self] in self?.model.settings.wheelKey ?? .shift }
-        dragWatcher.onKey = { [weak self] urls in self?.wheel.show(for: urls) }
+        dragWatcher.keys = { [weak self] in
+            guard let settings = self?.model.settings else { return [:] }
+            var keys: [WheelMode: WheelKey] = [:]
+            if settings.wheelEnabled { keys[.convert] = settings.wheelKey }
+            if settings.actionsEnabled { keys[.actions] = settings.actionsKey }
+            return keys
+        }
+        dragWatcher.onKey = { [weak self] mode, urls in self?.wheel.show(for: urls, mode: mode) }
         dragWatcher.onEscape = { [weak self] in self?.wheel.close() }
 
         model.settings.$menuBarIcon
             .sink { [weak self] shown in self?.statusItem?.isShown = shown }
             .store(in: &subscriptions)
-        model.settings.$wheelEnabled
-            .sink { [weak self] on in
-                if on {
-                    self?.dragWatcher.start()
+        model.settings.$wheelEnabled.combineLatest(model.settings.$actionsEnabled)
+            .sink { [weak self] convert, actions in
+                guard let self else { return }
+                if convert || actions {
+                    dragWatcher.start()
                 } else {
-                    self?.dragWatcher.stop()
-                    self?.wheel.close()
+                    dragWatcher.stop()
+                }
+                // A wheel that was just switched off goes away.
+                if (wheel.mode == .convert && !convert) || (wheel.mode == .actions && !actions) {
+                    wheel.close()
                 }
             }
             .store(in: &subscriptions)

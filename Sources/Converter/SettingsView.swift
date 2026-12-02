@@ -5,7 +5,8 @@ struct SettingsView: View {
     @ObservedObject var settings: AppSettings
 
     private enum Page: String, CaseIterable {
-        case general = "General", wheel = "Wheel", recipes = "Recipes", folders = "Watched folders"
+        case general = "General", wheel = "Wheels", sounds = "Sounds", recipes = "Recipes",
+             folders = "Watched folders"
     }
     @State private var page = Page.general
 
@@ -17,12 +18,14 @@ struct SettingsView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(maxWidth: 440)
+            // A set width: left alone, the tab bar runs to the window's edges.
+            .frame(width: 470)
 
             Group {
                 switch page {
                 case .general: GeneralSettings(settings: settings)
                 case .wheel: WheelSettings(settings: settings)
+                case .sounds: SoundSettings(settings: settings)
                 case .recipes: RecipeSettings(settings: settings)
                 case .folders: FolderSettings(settings: settings)
                 }
@@ -57,6 +60,7 @@ private struct GeneralSettings: View {
             Toggle("Open Converter when I log in", isOn: Binding(
                 get: { settings.opensAtLogin }, set: { settings.opensAtLogin = $0 }))
             Divider()
+            Note("Converter can change \(Engine.conversionRoutes().count) pairs of file types on this Mac, from \(Engine.inputTypeCount) types. Each pair is counted once.")
             Note("Everything happens on this Mac. Nothing is uploaded. Your original files are never changed, except when you choose to rename them.")
             Note("Extra formats: " + ExternalTool.allCases.map {
                 "\($0.rawValue) \($0.isInstalled ? "installed" : "not installed")"
@@ -72,16 +76,30 @@ private struct WheelSettings: View {
     @ObservedObject var settings: AppSettings
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Toggle("Use the wheel", isOn: $settings.wheelEnabled)
-            Note("Start dragging a file, then tap the key below while still holding the mouse button. Drop the file on a file type. You can also let go, then use the arrow keys and Return. Click anywhere outside the wheel, or press Esc, to close it.")
-            Picker("Wheel key", selection: $settings.wheelKey) {
-                ForEach(WheelKey.allCases) { Text($0.title).tag($0) }
+        VStack(alignment: .leading, spacing: 10) {
+            Note("Start dragging, then tap a key below while still holding the mouse button. Drop on a choice, or let go and use the arrow keys and Return. Click outside the wheel, or press Esc, to close it.")
+            HStack(alignment: .firstTextBaseline) {
+                Toggle("File type wheel", isOn: $settings.wheelEnabled)
+                    .frame(width: 190, alignment: .leading)
+                keyPicker("File type wheel key", $settings.wheelKey)
+                    .disabled(!settings.wheelEnabled)
             }
-            .frame(maxWidth: 300)
-            .disabled(!settings.wheelEnabled)
+            Note("Turns what you drag into JPEG, PDF, MP4 and other types.")
+            HStack(alignment: .firstTextBaseline) {
+                Toggle("File actions wheel", isOn: $settings.actionsEnabled)
+                    .frame(width: 190, alignment: .leading)
+                keyPicker("File actions wheel key", $settings.actionsKey)
+                    .disabled(!settings.actionsEnabled)
+            }
+            Note("AirDrop, Copy, Move, Copy Path and Terminal, for any file or folder. The two wheels always use different keys.")
+            if TerminalApp.iTerm.isInstalled {
+                Picker("Open folders in", selection: $settings.terminal) {
+                    ForEach(TerminalApp.allCases) { Text($0.title).tag($0) }
+                }
+                .frame(maxWidth: 300)
+            }
             Divider()
-            Note("The wheel shouldn't need any permission. If it never appears, allow Converter under Input Monitoring, then quit and reopen it.")
+            Note("The wheels shouldn't need any permission. If one never appears, allow Converter under Input Monitoring, then quit and reopen it.")
             Button("Open Input Monitoring settings") {
                 // Adds Converter to the list, ready to be switched on.
                 _ = CGRequestListenEventAccess()
@@ -89,6 +107,56 @@ private struct WheelSettings: View {
                     NSWorkspace.shared.open(pane)
                 }
             }
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+    }
+
+    private func keyPicker(_ label: String, _ key: Binding<WheelKey>) -> some View {
+        Picker(label, selection: key) {
+            ForEach(WheelKey.allCases) { Text($0.title).tag($0) }
+        }
+        .labelsHidden()
+        .accessibilityLabel(label)
+        .frame(width: 160)
+    }
+}
+
+private struct SoundSettings: View {
+    @ObservedObject var settings: AppSettings
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Toggle("Play sounds", isOn: $settings.soundsOn)
+            Note("A soft tick as the pointer moves onto a choice, and a sound when you choose.")
+            Picker("Sound", selection: $settings.soundStyle) {
+                ForEach(SoundStyle.allCases) { style in
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(style.title)
+                        Text(style.detail).appFont(.small).foregroundStyle(.secondary)
+                    }
+                    .tag(style)
+                }
+            }
+            .pickerStyle(.radioGroup)
+            .fixedSize()
+            .disabled(!settings.soundsOn)
+            HStack {
+                Text("Volume")
+                Image(systemName: "speaker.fill").foregroundStyle(.secondary).accessibilityHidden(true)
+                Slider(value: $settings.soundVolume, in: 0.05...1)
+                    .frame(width: 200)
+                    .accessibilityLabel("Volume")
+                Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+            .disabled(!settings.soundsOn)
+            HStack {
+                Button("Hear the tick") { Sounds.shared.play(.hover, style: settings.soundStyle, force: true) }
+                Button("Hear the choose sound") { Sounds.shared.play(.confirm, style: settings.soundStyle, force: true) }
+            }
+            Divider()
+            Note("Sounds stay silent while your Mac is muted, or when “Play user interface sound effects” is off in System Settings > Sound. On a Force Touch trackpad you also feel a light tap.")
             Spacer()
         }
         .frame(maxWidth: .infinity, alignment: .leading)

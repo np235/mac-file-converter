@@ -1,10 +1,12 @@
 import AppKit
 
-/// One choice on the wheel: a file type, or opening the app.
+/// One choice on the wheel: a file type, opening the app, or a file action.
 struct WheelSlice {
     let title: String
     /// Only for choices that aren't a file type.
     var symbol: String?
+    /// Shown in the middle while this slice is highlighted.
+    var detail: String?
     /// The likeliest choice for these files. Its highlight is a lighter blue.
     var isSuggested = false
     /// Predicts the size of the result, if that makes sense.
@@ -76,6 +78,10 @@ final class WheelView: NSView {
     private var glow = Spring(stiffness: 200)
     /// Fades in the words in the middle.
     private var words = Spring(stiffness: 260)
+    /// 1 while a slice is being pressed: the blue sinks in a little.
+    private var press = Spring(stiffness: 900, bounce: 0.55)
+    /// A choice has been made and the wheel is about to close.
+    private var choosing = false
     private var pointer: CGPoint?
     private var timer: Timer?
     private var lastFrame = Date()
@@ -90,8 +96,11 @@ final class WheelView: NSView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func show(_ slices: [WheelSlice], heading: String, urls: [URL]) {
+    func show(_ slices: [WheelSlice], heading: String, urls: [URL], label: String = "File wheel") {
         guessing?.cancel()
+        setAccessibilityLabel(label)
+        choosing = false
+        press.snap(to: 0)
         self.slices = slices
         self.heading = heading
         self.urls = urls
@@ -125,14 +134,32 @@ final class WheelView: NSView {
         return Int(angle / step) % slices.count
     }
 
-    private func select(_ index: Int?) {
-        guard index != selected else { return }
+    /// How far past its edge the highlighted slice holds on before letting go.
+    private var hold: CGFloat { min(step * 0.16, 0.13) }
+
+    /// The angle from the middle of a slice to a point, clockwise.
+    private func offset(of point: CGPoint, from index: Int) -> CGFloat {
+        turn(from: first + CGFloat(index) * step, to: atan2(point.x - centre.x, point.y - centre.y))
+    }
+
+    /// Like `slice(at:)`, but the highlighted slice holds on a little past its edge,
+    /// so it feels sticky and doesn't flicker on the line between two.
+    func stickySlice(at point: CGPoint) -> Int? {
+        guard let raw = slice(at: point) else { return nil }
+        guard let selected, raw != selected, slices.count > 1 else { return raw }
+        return abs(offset(of: point, from: selected)) <= step / 2 + hold ? selected : raw
+    }
+
+    private func select(_ index: Int?, quiet: Bool = false) {
+        // Holds still once a choice is made.
+        guard index != selected, !choosing || quiet else { return }
         selected = index
         words.snap(to: 0)
         words.target = 1
         aim()
         guessing?.cancel()
         guard let index else { return }
+        if !quiet { Feedback.hover() }
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
             .announcement: slices[index].title + (slices[index].isSuggested ? ", suggested" : ""), .priority: NSAccessibilityPriorityLevel.high.rawValue,
         ])
@@ -159,8 +186,11 @@ final class WheelView: NSView {
             return animate()
         }
         var goal = first + CGFloat(selected) * step
-        if let pointer, slice(at: pointer) == selected, slices.count > 1 {
-            goal += turn(from: goal, to: atan2(pointer.x - centre.x, pointer.y - centre.y)) * 0.28
+        if let pointer, stickySlice(at: pointer) == selected, slices.count > 1 {
+            // Leans toward the pointer, and strains harder near the edge, like a magnet
+            // that is about to let go.
+            let off = offset(of: pointer, from: selected)
+            goal += off * 0.26 + (off < 0 ? -1 : 1) * max(0, abs(off) - step * 0.3) * 0.35
         }
         let now = (low.value + high.value) / 2
         // The near way round, even across the bottom of the wheel.
@@ -203,13 +233,16 @@ final class WheelView: NSView {
     }
 
     private var springs: [ReferenceWritableKeyPath<WheelView, Spring>] {
-        [\.low, \.high, \.strength, \.lightness, \.swell, \.glowX, \.glowY, \.glow, \.words]
+        [\.low, \.high, \.strength, \.lightness, \.swell, \.glowX, \.glowY, \.glow, \.words, \.press]
     }
 
     /// Where the highlight is now, for tests.
     var highlightEdges: (low: CGFloat, high: CGFloat, strength: CGFloat) {
         (low.value, high.value, strength.value)
     }
+
+    /// The highlighted slice, for tests.
+    var selectedIndex: Int? { selected }
 
     var isSettled: Bool { springs.allSatisfy { self[keyPath: $0].isSettled } }
 
@@ -247,13 +280,26 @@ final class WheelView: NSView {
         timer = nil
     }
 
+    /// Presses the slice in, then closes and does it.
     private func choose(_ index: Int, urls: [URL]) {
         // The wheel may have changed in the moment since the drop.
-        guard slices.indices.contains(index) else { return }
+        guard slices.indices.contains(index), !choosing else { return }
+        choosing = true
         guessing?.cancel()
+        select(index, quiet: true)
+        Feedback.confirm()
         let slice = slices[index]
-        close()
-        slice.run(urls)
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        press.target = 1
+        animate()
+        DispatchQueue.main.asyncAfter(deadline: .now() + (still ? 0 : 0.07)) { [weak self] in
+            self?.press.target = 0
+            self?.animate()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (still ? 0.01 : 0.15)) { [weak self] in
+            self?.close()
+            slice.run(urls)
+        }
     }
 
     // MARK: - Drawing
@@ -287,7 +333,7 @@ final class WheelView: NSView {
             let spot = point((inner + outer) / 2 + 5 * under, middle(of: index))
             context.saveGState()
             context.translateBy(x: spot.x, y: spot.y)
-            let size = 1 + 0.17 * under
+            let size = 1 + 0.17 * under - 0.07 * under * max(0, press.value)
             context.scaleBy(x: size, y: size)
             if let symbol = slice.symbol {
                 let tint = mix(.brand, .white, under)
@@ -320,7 +366,7 @@ final class WheelView: NSView {
         let rise = (1 - fade) * 5
         write(title, size: 13, weight: .semibold, colour: NSColor.labelColor.withAlphaComponent(fade),
               in: NSRect(x: centre.x - 54, y: centre.y - 6 - rise, width: 108, height: 36))
-        let detail = selected.flatMap { estimates[$0] } ?? "Click away to close"
+        let detail = selected.flatMap { estimates[$0] ?? slices[$0].detail } ?? "Click away to close"
         write(detail, size: 11, weight: .regular,
               colour: NSColor.secondaryLabelColor.withAlphaComponent(0.8 * fade),
               in: NSRect(x: centre.x - 52, y: centre.y - 36 - rise, width: 104, height: 28))
@@ -411,10 +457,14 @@ final class WheelView: NSView {
     private func drawHighlight(_ context: CGContext) {
         let shown = max(0, min(1, strength.value))
         guard shown > 0.01, !slices.isEmpty else { return }
-        let colour = mix(Self.blue, Self.lightBlue, lightness.value)
+        let pressed = max(0, press.value)
+        // Pressed in: a little smaller and deeper blue, with a tighter glow.
+        let colour = mix(mix(Self.blue, Self.lightBlue, lightness.value), .black, 0.14 * pressed)
+        let squeeze = step * 0.03 * pressed
         context.saveGState()
-        context.setShadow(offset: .zero, blur: 16, color: colour.withAlphaComponent(0.75).cgColor)
-        paint(drop(from: low.value, to: high.value, swelling: swell.value), colour, alpha: shown)
+        context.setShadow(offset: .zero, blur: 16 - 7 * pressed, color: colour.withAlphaComponent(0.75).cgColor)
+        paint(drop(from: low.value + squeeze, to: high.value - squeeze, swelling: swell.value - 6 * pressed),
+              colour, alpha: shown)
         context.restoreGState()
     }
 
@@ -455,7 +505,7 @@ final class WheelView: NSView {
 
     private func dragging(_ sender: NSDraggingInfo) -> NSDragOperation {
         let point = convert(sender.draggingLocation, from: nil)
-        select(slice(at: point))
+        select(stickySlice(at: point))
         pointerMoved(to: point)
         guard selected != nil else { return [] }
         // Held keys limit what the other app allows. Never "move", so files stay put.
@@ -464,7 +514,7 @@ final class WheelView: NSView {
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        guard let index = slice(at: convert(sender.draggingLocation, from: nil)) else { return false }
+        guard let index = stickySlice(at: convert(sender.draggingLocation, from: nil)) else { return false }
         let dropped = DragWatcher.urls(on: sender.draggingPasteboard)
         let files = dropped.isEmpty ? urls : dropped
         // Lets the drag finish before doing anything slow.
@@ -486,7 +536,22 @@ final class WheelView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        if let index = slice(at: point) { select(index) }
+        if let index = stickySlice(at: point) { select(index) }
+        pointerMoved(to: point)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard let index = stickySlice(at: point) else { return }
+        select(index)
+        // Sinks in while held, and does it on release.
+        press.target = 1
+        animate()
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if let index = stickySlice(at: point) { select(index) }
         pointerMoved(to: point)
     }
 
@@ -494,10 +559,12 @@ final class WheelView: NSView {
 
     override func mouseUp(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        if let index = slice(at: point) {
+        if let index = stickySlice(at: point) {
             choose(index, urls: urls)
-        } else if hypot(point.x - centre.x, point.y - centre.y) < inner {
-            close()
+        } else {
+            press.target = 0
+            animate()
+            if hypot(point.x - centre.x, point.y - centre.y) < inner { close() }
         }
     }
 

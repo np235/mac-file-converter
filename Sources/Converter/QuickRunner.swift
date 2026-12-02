@@ -96,12 +96,15 @@ final class QuickRunner {
     }
 
     /// Shows how a job went.
+    /// - Parameter summary: words to use for the files that worked, in place of their names.
     func report(title: String, results: [FileResult], saved: [URL], entry: HistoryEntry?,
-                originals: [URL] = []) {
+                originals: [URL] = [], summary: String? = nil) {
         self.entry = entry
         if !originals.isEmpty { unanswered.append((originals, entry)) }
         var detail: String
-        if saved.count == 1 {
+        if let summary {
+            detail = summary
+        } else if saved.count == 1 {
             detail = saved[0].lastPathComponent
         } else if saved.count > 1 {
             detail = "\(saved.count) new files"
@@ -183,7 +186,8 @@ final class QuickRunner {
             if let entry = self.entry {
                 model.undo(entry)
                 unanswered.removeAll { $0.entry?.id == entry.id }
-                show(title: "Undone", detail: model.errorMessage ?? "The new files are in the Trash.")
+                show(title: "Undone", detail: model.errorMessage
+                     ?? (entry.renames.isEmpty ? "The new files are in the Trash." : "Everything is back where it was."))
             }
         }, cancel: { [weak self] in self?.cancel() }, close: { [weak self] in self?.dismiss() },
         answer: { [weak self] delete in self?.answer(delete: delete) })
