@@ -76,7 +76,7 @@ private struct GeneralSettings: View {
             Divider()
             Note("Converter can change \(Engine.conversionRoutes().count) pairs of file types on this Mac, from \(Engine.inputTypeCount) types. Each pair is counted once.")
             Note("Everything happens on this Mac. Nothing is uploaded. Your original files are never changed, except when you choose to rename them.")
-            Note("Extra formats: " + ExternalTool.allCases.map {
+            Note("Extra formats: " + ExternalTool.allCases.filter { $0 != .gif2webp }.map {
                 "\($0.rawValue) \($0.isInstalled ? "installed" : "not installed")"
             }.joined(separator: ", "))
             Spacer()
@@ -113,6 +113,8 @@ private struct WheelSettings: View {
                 .frame(maxWidth: 300)
             }
             Divider()
+            WheelTypePicker(settings: settings)
+            Divider()
             Note("The wheels shouldn't need any permission. If one never appears, allow Converter under Input Monitoring, then quit and reopen it.")
             Button("Open Input Monitoring settings") {
                 // Adds Converter to the list, ready to be switched on.
@@ -134,6 +136,50 @@ private struct WheelSettings: View {
         .labelsHidden()
         .accessibilityLabel(label)
         .frame(width: 160)
+    }
+}
+
+/// Which file types go on the file type wheel, for each kind of file.
+private struct WheelTypePicker: View {
+    @ObservedObject var settings: AppSettings
+    @State private var kind = FileKind.image
+
+    private var all: [String] { Engine.allTypes(for: kind) }
+    private var chosen: [String] { settings.wheelTypes[kind] ?? Engine.standardWheelTypes(for: kind) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("On the file type wheel").appFont(.strong)
+            Note("Pick up to \(Engine.wheelLimit) types for each kind of file. Everything else is in the app, and the middle of the wheel opens it.")
+            HStack {
+                Picker("For", selection: $kind) {
+                    ForEach(FileKind.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .frame(width: 220)
+                Spacer()
+                Button("Use the usual ones") { settings.wheelTypes[kind] = nil }
+                    .disabled(settings.wheelTypes[kind] == nil)
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), alignment: .leading)], alignment: .leading,
+                      spacing: 6) {
+                ForEach(all, id: \.self) { type in
+                    let isOn = chosen.contains(type)
+                    Toggle(type, isOn: Binding(get: { isOn }, set: { set(type, $0) }))
+                        .toggleStyle(.checkbox)
+                        // Full wheel, or the last one left.
+                        .disabled(isOn ? chosen.count == 1 : chosen.count >= Engine.wheelLimit)
+                }
+            }
+            Note("\(chosen.count) of \(Engine.wheelLimit) chosen. A file's own type is never shown.")
+        }
+    }
+
+    private func set(_ type: String, _ on: Bool) {
+        var list = chosen.filter { $0 != type }
+        if on { list.append(type) }
+        // Kept in the usual order.
+        list = all.filter(list.contains)
+        settings.wheelTypes[kind] = list == Engine.standardWheelTypes(for: kind) ? nil : list
     }
 }
 

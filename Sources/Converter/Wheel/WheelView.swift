@@ -55,6 +55,10 @@ final class WheelView: NSView {
     }
 
     private var slices: [WheelSlice] = []
+    /// What the round middle does, such as opening the app. nil if nothing.
+    private var centreChoice: WheelSlice?
+    /// The pointer is on the middle.
+    private var onCentre = false
     private var heading = ""
     private var urls: [URL] = []
     private var selected: Int?
@@ -80,6 +84,8 @@ final class WheelView: NSView {
     private var words = Spring(stiffness: 260)
     /// 1 while a slice is being pressed: the blue sinks in a little.
     private var press = Spring(stiffness: 900, bounce: 0.55)
+    /// 1 while the pointer is on the middle: it fills with blue.
+    private var centreLight = Spring(stiffness: 300, bounce: 0.7)
     /// A choice has been made and the wheel is about to close.
     private var choosing = false
     private var pointer: CGPoint?
@@ -98,8 +104,12 @@ final class WheelView: NSView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func show(_ slices: [WheelSlice], heading: String, urls: [URL], label: String = "File wheel") {
+    func show(_ slices: [WheelSlice], heading: String, urls: [URL], label: String = "File wheel",
+              centre: WheelSlice? = nil) {
         guessing?.cancel()
+        centreChoice = centre
+        onCentre = false
+        centreLight.snap(to: 0)
         setAccessibilityLabel(label)
         choosing = false
         press.snap(to: 0)
@@ -125,6 +135,29 @@ final class WheelView: NSView {
 
     /// The middle of a slice as a drawing angle (anticlockwise from the right).
     private func middle(of index: Int) -> CGFloat { .pi / 2 - first - CGFloat(index) * step }
+
+    /// Whether a point is on the round middle, and the middle does something.
+    func isOnCentre(_ point: CGPoint) -> Bool {
+        centreChoice != nil && hypot(point.x - centre.x, point.y - centre.y) < inner - 3
+    }
+
+    /// The pointer arrived on the middle, or left it.
+    private func setCentre(_ on: Bool) {
+        guard on != onCentre, !choosing else { return }
+        onCentre = on
+        centreLight.target = on ? 1 : 0
+        if on {
+            select(nil, quiet: true)
+            Feedback.play(.wheelHover)
+            NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
+                .announcement: centreChoice?.title ?? "", .priority: NSAccessibilityPriorityLevel.high.rawValue,
+            ])
+        }
+        animate()
+    }
+
+    /// The middle is lit, for tests.
+    var centreIsLit: Bool { onCentre }
 
     /// Which slice is under a point. They go clockwise.
     func slice(at point: CGPoint) -> Int? {
@@ -261,7 +294,8 @@ final class WheelView: NSView {
     }
 
     private var springs: [ReferenceWritableKeyPath<WheelView, Spring>] {
-        [\.low, \.high, \.strength, \.lightness, \.swell, \.glowX, \.glowY, \.glow, \.words, \.press]
+        [\.low, \.high, \.strength, \.lightness, \.swell, \.glowX, \.glowY, \.glow, \.words, \.press,
+         \.centreLight]
     }
 
     /// Where the highlight is now, for tests.
@@ -330,6 +364,21 @@ final class WheelView: NSView {
         }
     }
 
+    /// Lights the middle, then closes and does what it does.
+    private func chooseCentre(urls: [URL]) {
+        guard let action = centreChoice, !choosing else { return }
+        choosing = true
+        guessing?.cancel()
+        Feedback.play(.wheelChoose)
+        centreLight.target = 1
+        animate()
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        DispatchQueue.main.asyncAfter(deadline: .now() + (still ? 0.01 : 0.12)) { [weak self] in
+            self?.close()
+            action.run(urls)
+        }
+    }
+
     // MARK: - Drawing
 
     override func draw(_ dirtyRect: NSRect) {
@@ -369,20 +418,47 @@ final class WheelView: NSView {
             context.restoreGState()
         }
 
-        let middle = circle(Self.hub)
-        NSColor.white.withAlphaComponent(dark ? 0.08 : 0.45).setFill()
-        middle.fill()
-        mix(.white.withAlphaComponent(dark ? 0.22 : 0.8), .brand, strength.value * 0.8).setStroke()
+        let lit = max(0, min(1, centreLight.value))
+        let middle = circle(Self.hub + 2 * max(0, centreLight.value))
+        mix(NSColor.white.withAlphaComponent(dark ? 0.08 : 0.45), Self.blue, lit).setFill()
+        if lit > 0.01 {
+            NSGraphicsContext.current?.cgContext.saveGState()
+            NSGraphicsContext.current?.cgContext.setShadow(offset: .zero, blur: 14 * lit,
+                                                           color: Self.blue.withAlphaComponent(0.7 * lit).cgColor)
+            middle.fill()
+            NSGraphicsContext.current?.cgContext.restoreGState()
+        } else {
+            middle.fill()
+        }
+        mix(.white.withAlphaComponent(dark ? 0.22 : 0.8), .brand, max(strength.value * 0.8, lit)).setStroke()
         middle.lineWidth = 1 + strength.value * 0.5
         middle.stroke()
 
+        if lit > 0.5, let action = centreChoice {
+            // The middle's own choice, in white on the blue.
+            let fade = (lit - 0.5) * 2
+            if let symbol = action.symbol {
+                let look = NSImage.SymbolConfiguration(pointSize: 20, weight: .semibold)
+                    .applying(.init(paletteColors: [NSColor.white.withAlphaComponent(fade)]))
+                if let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+                    .withSymbolConfiguration(look) {
+                    icon.draw(in: NSRect(x: centre.x - icon.size.width / 2, y: centre.y + 4,
+                                         width: icon.size.width, height: icon.size.height))
+                }
+            }
+            write(action.title, size: 14, weight: .bold, colour: NSColor.white.withAlphaComponent(fade),
+                  in: NSRect(x: centre.x - 54, y: centre.y - 24, width: 108, height: 22))
+            return
+        }
+
         let chosen = selected.map { slices[$0] }
         let title = chosen.map { $0.symbol == nil ? "To \($0.title)" : $0.title } ?? heading
-        let fade = max(0, min(1, words.value))
+        let fade = max(0, min(1, words.value)) * (1 - lit * 2)
         let rise = (1 - fade) * 5
         write(title, size: 13, weight: .semibold, colour: NSColor.labelColor.withAlphaComponent(fade),
               in: NSRect(x: centre.x - 54, y: centre.y - 6 - rise, width: 108, height: 36))
-        let detail = selected.flatMap { estimates[$0] ?? slices[$0].detail } ?? "Click away to close"
+        let detail = selected.flatMap { estimates[$0] ?? slices[$0].detail }
+            ?? (centreChoice != nil ? "The middle opens the app" : "Click away to close")
         write(detail, size: 11, weight: .regular,
               colour: NSColor.secondaryLabelColor.withAlphaComponent(0.8 * fade),
               in: NSRect(x: centre.x - 52, y: centre.y - 36 - rise, width: 104, height: 28))
@@ -391,11 +467,10 @@ final class WheelView: NSView {
     /// Each choice sits on its own pale tile, with clear space round it. No colour:
     /// blue only comes with the pointer.
     private func drawTiles(dark: Bool) {
-        guard slices.count > 1 else { return }
         let fill = dark ? NSColor.white.withAlphaComponent(0.07) : NSColor.white.withAlphaComponent(0.42)
         let edge = dark ? NSColor.white.withAlphaComponent(0.13) : NSColor.black.withAlphaComponent(0.07)
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        for index in slices.indices {
+        for index in 0..<max(1, slices.count) {
             let at = first + CGFloat(index) * step
             let tile = drop(from: at - step / 2, to: at + step / 2)
             context.saveGState()
@@ -463,7 +538,7 @@ final class WheelView: NSView {
         let near = inner + 4 + corner + thinning * 0.4
         let far = min(outer - 4 - corner, outer - 8 - corner + swelling) - thinning * 0.6
         let path: NSBezierPath
-        if slices.count == 1 {
+        if slices.count <= 1 {
             path = circle(far)
             path.append(circle(near))
             path.windingRule = .evenOdd
@@ -556,18 +631,24 @@ final class WheelView: NSView {
 
     private func dragging(_ sender: NSDraggingInfo) -> NSDragOperation {
         let point = convert(sender.draggingLocation, from: nil)
-        select(stickySlice(at: point))
+        setCentre(isOnCentre(point))
+        if !onCentre { select(stickySlice(at: point)) }
         pointerMoved(to: point)
-        guard selected != nil else { return [] }
+        guard selected != nil || onCentre else { return [] }
         // Held keys limit what the other app allows. Never "move", so files stay put.
         let allowed = sender.draggingSourceOperationMask
         return [NSDragOperation.copy, .generic, .link].first { allowed.contains($0) } ?? []
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        guard let index = stickySlice(at: convert(sender.draggingLocation, from: nil)) else { return false }
+        let point = convert(sender.draggingLocation, from: nil)
         let dropped = DragWatcher.urls(on: sender.draggingPasteboard)
         let files = dropped.isEmpty ? urls : dropped
+        if isOnCentre(point) {
+            DispatchQueue.main.async { self.chooseCentre(urls: files) }
+            return true
+        }
+        guard let index = stickySlice(at: point) else { return false }
         // Lets the drag finish before doing anything slow.
         DispatchQueue.main.async { self.choose(index, urls: files) }
         return true
@@ -587,13 +668,14 @@ final class WheelView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        if let index = stickySlice(at: point) { select(index) }
+        setCentre(isOnCentre(point))
+        if !onCentre, let index = stickySlice(at: point) { select(index) }
         pointerMoved(to: point)
     }
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        guard let index = stickySlice(at: point) else { return }
+        guard !isOnCentre(point), let index = stickySlice(at: point) else { return }
         select(index)
         // Sinks in while held, and does it on release.
         press.target = 1
@@ -602,7 +684,8 @@ final class WheelView: NSView {
 
     override func mouseDragged(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        if let index = stickySlice(at: point) { select(index) }
+        setCentre(isOnCentre(point))
+        if !onCentre, let index = stickySlice(at: point) { select(index) }
         pointerMoved(to: point)
     }
 
@@ -610,7 +693,9 @@ final class WheelView: NSView {
 
     override func mouseUp(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        if let index = stickySlice(at: point) {
+        if isOnCentre(point) {
+            chooseCentre(urls: urls)
+        } else if let index = stickySlice(at: point) {
             choose(index, urls: urls)
         } else {
             press.target = 0
@@ -620,12 +705,23 @@ final class WheelView: NSView {
     }
 
     override func keyDown(with event: NSEvent) {
-        guard !slices.isEmpty else { return }
         pointer = nil
+        // The slices in turn, then the middle (if it does something), then round again.
+        let stops = slices.count + (centreChoice == nil ? 0 : 1)
+        let at = onCentre ? slices.count : selected
+        func go(_ stop: Int) {
+            if stop == slices.count {
+                setCentre(true)
+            } else {
+                setCentre(false)
+                select(stop)
+            }
+        }
         switch event.keyCode {
-        case 124, 125: select(((selected ?? -1) + 1) % slices.count)             // right, down
-        case 123, 126: select(((selected ?? 0) + slices.count - 1) % slices.count) // left, up
-        case 36, 76: if let selected { choose(selected, urls: urls) }            // Return, Enter
+        case 124, 125 where stops > 0: go(((at ?? -1) + 1) % stops)              // right, down
+        case 123, 126 where stops > 0: go(((at ?? 0) + stops - 1) % stops)       // left, up
+        case 36, 76:                                                              // Return, Enter
+            if onCentre { chooseCentre(urls: urls) } else if let selected { choose(selected, urls: urls) }
         case 53: close()                                                          // Escape
         default: super.keyDown(with: event)
         }

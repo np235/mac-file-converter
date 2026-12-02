@@ -41,7 +41,7 @@ final class WheelController {
         self.panel = panel
         Sounds.shared.prepare()
         view.show(slices, heading: heading, urls: urls,
-                  label: mode == .convert ? "File type wheel" : "File actions wheel")
+                  label: mode == .convert ? "File type wheel" : "File actions wheel", centre: openChoice)
 
         let appearing = !isOpen
         if appearing {
@@ -154,22 +154,26 @@ final class WheelController {
 
     // MARK: - Choices
 
-    /// The file types these files can become, then "Open app", and a few words
-    /// about what is being dragged.
-    func content(for urls: [URL]) -> ([WheelSlice], String) {
-        let open = WheelSlice(title: "Open app", symbol: "arrow.up.forward.app") { [weak self] urls in
+    /// "Open app", in the middle of both wheels.
+    var openChoice: WheelSlice {
+        WheelSlice(title: "Open app", symbol: "arrow.up.forward.app") { [weak self] urls in
             self?.openApp(urls)
         }
-        guard let batches = try? Engine.batches(for: urls) else { return ([open], "Can't convert these") }
-        guard batches.count == 1, let batch = batches.first else { return ([open], "Mixed files") }
+    }
+
+    /// The file types these files can become, and a few words about what is being dragged.
+    func content(for urls: [URL]) -> ([WheelSlice], String) {
+        guard let batches = try? Engine.batches(for: urls) else { return ([], "Can't convert these") }
+        guard batches.count == 1, let batch = batches.first else { return ([], "Mixed files") }
 
         let suggested = Engine.suggestedFormat(for: batch)?.id
-        let slices = Engine.wheelChoices(for: batch).map { goal in
+        let picks = model.settings.wheelTypes[batch.kind]
+        let slices = Engine.wheelChoices(for: batch, picks: picks).map { goal in
             var choice = slice(goal, batch)
             choice.isSuggested = goal.id == suggested
             return choice
         }
-        return (slices + [open], batch.kind.title(count: batch.urls.count).capitalizedFirst)
+        return (slices, batch.kind.title(count: batch.urls.count).capitalizedFirst)
     }
 
     /// AirDrop, Copy, Move, Copy Path and Terminal. They work on anything.

@@ -27,6 +27,9 @@ final class AppSettings: ObservableObject {
         }
     }
     @Published var soundsOn: Bool { didSet { store.set(soundsOn, forKey: "soundsOn") } }
+    /// The types chosen for the file type wheel, by kind of file. Kinds not listed use
+    /// the standard eight.
+    @Published var wheelTypes: [FileKind: [String]] { didSet { save(wheelTypes, "wheelTypes") } }
     /// What each moment plays. Moments not listed use their standard sound.
     @Published var soundMoments: [SoundMoment: SoundSetting] { didSet { save(soundMoments, "soundMoments") } }
     @Published var terminal: TerminalApp { didSet { store.set(terminal.rawValue, forKey: "terminal") } }
@@ -50,6 +53,7 @@ final class AppSettings: ObservableObject {
         store.removeObject(forKey: "soundStyle")
         store.removeObject(forKey: "soundVolume")
         soundMoments = Self.load("soundMoments") ?? [:]
+        wheelTypes = Self.load("wheelTypes") ?? [:]
         terminal = store.string(forKey: "terminal").flatMap(TerminalApp.init) ?? .terminal
         recipes = Self.load("recipes") ?? []
         watchRules = Self.load("watchRules") ?? []
