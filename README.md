@@ -21,9 +21,16 @@ Vision. FFmpeg, Pandoc and cwebp add extra formats when installed.
 
 ## Highlights
 
-- **Many file types:** photos, PDFs, video, sound, text, documents and web pages.
-- **Radial wheel:** tap Shift while dragging a file in Finder, then drop it on the
-  type you want. Spring-animated, with a suggested type for each kind of file.
+- **334 conversions between 44 file types:** photos, PDFs, video, sound, text,
+  documents and web pages. Each pair of types is counted once, and every one is
+  tested on a real file. (That total is with FFmpeg, Pandoc and cwebp installed.
+  Settings, General shows the number for your Mac.)
+- **Two radial wheels:** while dragging a file in Finder, tap Shift to pick a file
+  type, or Command for file actions (AirDrop, Copy, Move, Copy Path, Terminal).
+  Spring-animated, with a suggested type for each kind of file.
+- **Feels good to use:** the wheel holds on to a slice until you clearly move on,
+  buttons sink in when pressed, and soft sounds (or the Mac's own) play on hover
+  and on choosing. Sounds can be changed or turned off.
 - **Everyday tools:** shrink, combine, read text from pictures, make PDFs
   searchable, crop and rotate, black out private parts, remove hidden details,
   suggest file names.
@@ -79,7 +86,8 @@ choices are hidden or explain what is missing. They are not bundled in the app.
 swift run EngineCheck
 ```
 
-359 checks that make real sample files and convert them.
+833 checks that make real sample files and convert them, including every one of
+the 334 conversions and the file actions.
 
 ## Using it
 
@@ -100,7 +108,8 @@ opens when pressed.
 | Text and documents | Combine, Name it for me |
 | Web page or address | none, just PDF or TXT |
 
-Combine appears when there is more than one file.
+Combine appears when there is more than one file. Every drop also gets a
+**File actions** row: AirDrop, Copy, Move, Copy Path and Terminal.
 
 After converting, the app asks whether to keep or delete the original. After
 **Undo**, **Back** returns to the same file so you can pick something else, and
@@ -120,18 +129,37 @@ Also in the window:
 4. **Open app** (always at the bottom) opens the window with your files loaded.
 5. Click anywhere outside the wheel, or press **Esc**, to close it.
 
-| You drag | Wheel shows | Suggested |
-|---|---|---|
-| Photos | JPEG, PNG, HEIC, WebP, TIFF, GIF, PDF | JPEG, or PDF if already JPEG |
-| PDFs | JPEG, PNG, HEIC, TIFF, TXT | JPEG |
-| Videos | MP4, MOV, GIF, M4A, MP3, WAV | MP4, or MP3 if already MP4 |
-| Sound | M4A, MP3, WAV | MP3, or M4A if already MP3 |
-| Text and documents | PDF, DOCX, TXT, RTF, HTML, EPUB, MD | PDF |
-| Web pages | PDF, TXT | PDF |
+| You drag | Wheel shows | Also in the window | Suggested |
+|---|---|---|---|
+| Photos | JPEG, PNG, HEIC, WebP, TIFF, GIF, PDF | AVIF, BMP, ICO | JPEG, or PDF if already JPEG |
+| PDFs | JPEG, PNG, HEIC, TIFF, TXT | | JPEG |
+| Videos | MP4, MOV, GIF, M4A, MP3, WAV, MKV | WebM, FLAC | MP4, or MP3 if already MP4 |
+| Sound | M4A, MP3, WAV, FLAC, AIFF, OPUS | | MP3, or M4A if already MP3 |
+| Text and documents | PDF, DOCX, TXT, RTF, HTML, EPUB, MD | ODT | PDF |
+| Web pages | PDF, TXT (saved pages also DOCX, MD, EPUB, ODT, RTF) | | PDF |
 
-The file's own type is left out, and mixed files only get **Open app**. The
-suggested type is a lighter blue when you hover over it. The trigger key can be
-changed in Settings, Wheel.
+The wheel has room for seven types plus **Open app**. The file's own type is left
+out, and mixed files only get **Open app**. The suggested type is a lighter blue
+when you hover over it.
+
+Photos can also come from AVIF, JPEG 2000, ICO, ICNS, TGA and SVG. Videos can come
+from MKV, WebM and AVI, and sound from FLAC, AIFF and OPUS (with FFmpeg).
+
+### The file actions wheel
+
+Tap **Command** instead of Shift while dragging. It works on anything, including
+folders and files that can't be converted.
+
+| Slice | What it does |
+|---|---|
+| AirDrop | Opens the AirDrop picker |
+| Copy | Copies the files, ready to paste in Finder with Cmd+V |
+| Move | Asks for a folder, then moves them there. Nothing is replaced, and it can be undone in Recent |
+| Copy Path | Copies the full path, one per line |
+| Terminal | Opens the folder in Terminal (or iTerm2, chosen in Settings) |
+
+Tapping the other key swaps between the two wheels. Both keys can be changed in
+Settings, Wheels, and the two can never be the same key.
 
 ### Finder, menu bar, folders, recipes
 
@@ -142,6 +170,9 @@ changed in Settings, Wheel.
 - Settings, **Watched folders**: new files are converted into a `Converted`
   folder inside. Converter must be running.
 - Settings, **Recipes**: several steps as one button.
+- Settings, **Wheels**: turn each wheel on or off and pick its key.
+- Settings, **Sounds**: on or off, four sound sets, and the volume. They stay
+  silent when the Mac is muted or interface sounds are off.
 - Settings, **General**: bigger text, open at login, menu bar icon.
 
 ## Permissions
@@ -149,7 +180,7 @@ changed in Settings, Wheel.
 - The first time it saves into Desktop, Documents or Downloads, macOS may ask.
   Click **Allow**. It may ask again after a rebuild.
 - The wheel is built to need no permission. If it never appears, see the button
-  in Settings, Wheel.
+  in Settings, Wheels.
 
 ## Known limits
 
