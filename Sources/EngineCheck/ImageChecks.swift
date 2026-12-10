@@ -54,6 +54,33 @@ func run(_ id: String, _ urls: [URL], _ options: RunOptions = RunOptions()) asyn
     return await Engine.run(goal, on: batch, options: options)
 }
 
+/// A web server on this Mac that takes the call and never answers. An unreachable
+/// address won't do: a VPN or proxy may reply for it straight away.
+struct SilentServer {
+    private let socketNumber: Int32
+    let url: URL
+
+    init() throws {
+        let number = socket(AF_INET, SOCK_STREAM, 0)
+        socketNumber = number
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let ready = withUnsafeMutablePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(number, $0, length) == 0 && listen(number, 8) == 0
+                    && getsockname(number, $0, &length) == 0
+            }
+        }
+        guard ready else { throw POSIXError(.EADDRNOTAVAIL) }
+        url = URL(string: "http://127.0.0.1:\(UInt16(bigEndian: address.sin_port))")!
+    }
+
+    func stop() { close(socketNumber) }
+}
+
 @MainActor
 func imageChecks(_ folder: URL) async throws {
     // Every input format to every output format.
@@ -199,7 +226,9 @@ func webChecks(_ folder: URL) async throws {
 
     // Cancelling stops early.
     let before = try FileManager.default.contentsOfDirectory(atPath: folder.path).count
-    let batch = try Engine.batch(for: [URL(string: "http://10.255.255.1")!])
+    let server = try SilentServer()
+    defer { server.stop() }
+    let batch = try Engine.batch(for: [server.url])
     let goal = Engine.goals(for: batch)[0]
     // This address never answers, so only cancelling can end it quickly.
     let started = Date()
