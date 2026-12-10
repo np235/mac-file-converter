@@ -4,17 +4,39 @@ A native Mac file converter, designed to be easy enough for someone who isn't
 technical. Drop a file, pick what you want, done. Everything runs on the Mac, with
 no uploads and no cloud services.
 
+### Drag a file, tap Shift
+
 <p align="center">
-  <img src="docs/screenshots/wheel.webp" width="800" alt="The radial wheel opening and the blue highlight gliding between file types, in light and dark mode">
+  <img src="docs/screenshots/wheel.webp" width="800" alt="The file type wheel: the blue holds on to each slice, stretches, then snaps to the next, with Open app in the middle, in light and dark mode">
+</p>
+
+### Or tap Command for file actions
+
+<p align="center">
+  <img src="docs/screenshots/actions.webp" width="800" alt="The file actions wheel moving over AirDrop, Copy, Move, Copy Path and Terminal, in light and dark mode">
+</p>
+
+### Or use the window
+
+<p align="center">
+  <img src="docs/screenshots/app.webp" width="800" alt="Dropping a photo on the window, choosing JPEG and the finished screen, in light and dark mode">
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/choose.png" width="800" alt="Choosing a file type or tool after dropping a photo, in light and dark mode">
+  <img src="docs/screenshots/choose.png" width="800" alt="The file types and tools offered for a photo, in light and dark mode">
+</p>
+
+### Make it yours
+
+<p align="center">
+  <img src="docs/screenshots/wheels.png" width="800" alt="Settings for the two wheels: their keys and which types each shows, in light and dark mode">
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/done.png" width="800" alt="Done screen asking whether to keep the original, in light and dark mode">
+  <img src="docs/screenshots/sounds.png" width="800" alt="Settings for sounds: a switch, sound and volume for each moment, in light and dark mode">
 </p>
+
+<sub>Recorded from the app itself with a scripted pointer and a made-up picture. The clips are silent; the app plays quiet sounds.</sub>
 
 **Built with:** Swift, SwiftUI, AppKit, Image I/O, AVFoundation, PDFKit, WebKit,
 Vision. FFmpeg, Pandoc and cwebp add extra formats when installed.
@@ -43,13 +65,14 @@ Vision. FFmpeg, Pandoc and cwebp add extra formats when installed.
 
 ## How it fits together
 
-One engine, used by both the main window and the wheel.
+One engine, used by the main window and both wheels.
 
 | Path | What it is |
 |---|---|
 | `Sources/ConverterEngine` | All conversion logic, as a Swift package with no UI |
 | `Sources/Converter` | SwiftUI window, settings, menu bar |
-| `Sources/Converter/Wheel` | The radial wheel |
+| `Sources/Converter/Wheel` | The two radial wheels |
+| `Sources/Converter/Feel.swift`, `Sounds.swift` | Button feel and sounds |
 | `Sources/Converter/Glass.swift` | Colours and the glass look |
 | `Sources/Converter/AppIcon.icon` | The app icon (Icon Composer) |
 | `Sources/EngineCheck` | Engine self-test |
@@ -100,9 +123,9 @@ Drop files or folders on the window, the Dock icon or the menu bar icon. You can
 also click the drop zone, press **Cmd+O**, or press **Shift+Cmd+V** to use what
 you copied.
 
-After a drop there are two sections. **Convert to** lists the file types (the same
-ones as the wheel). **Tools** lists the other jobs, once each. A row with choices
-opens when pressed.
+After a drop there are two sections. **Convert to** lists every file type on offer
+(the wheel shows eight of them). **Tools** lists the other jobs, once each. A row
+with choices opens when pressed.
 
 | You drop | Tools |
 |---|---|
