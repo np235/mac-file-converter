@@ -147,8 +147,9 @@ private struct WheelSettings: View {
                     .disabled(!settings.actionsEnabled)
             }
             Note("AirDrop, Cut, Copy, Move, Copy Path and Terminal, for any file or folder. The two wheels always use different keys.")
-            Note("Cut a file, open a folder, then press ⌘V or right-click and choose Paste Item. Needs Converter on in Privacy & Security, \(CutKeys.settingsName). Only watches while a cut waits.")
-            Button("Allow pasting cut files") { CutKeys.askToBeAllowed() }
+            Toggle("Cut files with ⌘X in Finder", isOn: $settings.cutShortcut)
+            Note("Cut with ⌘X or the wheel, open a folder, then press ⌘V or right-click and choose Paste Item. Needs Converter on in Privacy & Security, \(CutKeys.settingsName).")
+            Button("Allow cut and paste") { CutKeys.askToBeAllowed() }
             if TerminalApp.iTerm.isInstalled {
                 Picker("Open folders in", selection: $settings.terminal) {
                     ForEach(TerminalApp.allCases) { Text($0.title).tag($0) }

@@ -212,7 +212,16 @@ public enum Clipboard {
 
     /// ⌘V with nothing else held: the key press that should move cut files.
     public static func isPlainPaste(_ key: String?, _ flags: CGEventFlags) -> Bool {
-        key?.lowercased() == "v" && flags.contains(.maskCommand)
+        isCommand("v", key, flags)
+    }
+
+    /// ⌘X with nothing else held: the key press that cuts the selected files.
+    public static func isPlainCut(_ key: String?, _ flags: CGEventFlags) -> Bool {
+        isCommand("x", key, flags)
+    }
+
+    private static func isCommand(_ letter: String, _ key: String?, _ flags: CGEventFlags) -> Bool {
+        key?.lowercased() == letter && flags.contains(.maskCommand)
             && flags.isDisjoint(with: [.maskAlternate, .maskShift, .maskControl])
     }
 

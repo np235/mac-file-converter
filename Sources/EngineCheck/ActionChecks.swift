@@ -160,6 +160,12 @@ private func clipboardChecks(_ folder: URL) throws {
           && !Clipboard.isPlainPaste("v", [.maskCommand, .maskControl]) && !Clipboard.isPlainPaste("v", [])
           && !Clipboard.isPlainPaste("c", .maskCommand) && !Clipboard.isPlainPaste(nil, .maskCommand),
           "⌘V: other keys and shortcuts are left alone")
+    check(Clipboard.isPlainCut("x", .maskCommand) && Clipboard.isPlainCut("X", [.maskCommand, .maskNonCoalesced]),
+          "⌘X: counts as cut")
+    check(!Clipboard.isPlainCut("x", [.maskCommand, .maskAlternate]) && !Clipboard.isPlainCut("x", [.maskCommand, .maskShift])
+          && !Clipboard.isPlainCut("x", [.maskCommand, .maskControl]) && !Clipboard.isPlainCut("x", [])
+          && !Clipboard.isPlainCut("c", .maskCommand) && !Clipboard.isPlainCut(nil, .maskCommand),
+          "⌘X: other keys and shortcuts are left alone")
     check(Clipboard.hasCut(on: board), "Cut: still waiting until something else is copied")
     check(Clipboard.moveTitle(forPaste: "Paste Item") == "Move Item Here"
           && Clipboard.moveTitle(forPaste: "Paste 3 Items") == "Move 3 Items Here", "Right-click: Paste becomes Move")

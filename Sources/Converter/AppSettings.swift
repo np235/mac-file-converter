@@ -19,6 +19,8 @@ final class AppSettings: ObservableObject {
         }
     }
     @Published var actionsEnabled: Bool { didSet { store.set(actionsEnabled, forKey: "actionsEnabled") } }
+    /// ⌘X in Finder cuts the selected files, with no wheel.
+    @Published var cutShortcut: Bool { didSet { store.set(cutShortcut, forKey: "cutShortcut") } }
     /// Opens the wheel of file actions.
     @Published var actionsKey: WheelKey {
         didSet {
@@ -38,13 +40,14 @@ final class AppSettings: ObservableObject {
 
     init() {
         store.register(defaults: ["menuBarIcon": true, "wheelEnabled": true, "actionsEnabled": true,
-                                  "soundsOn": true])
+                                  "soundsOn": true, "cutShortcut": true])
         bigText = store.bool(forKey: "bigText")
         menuBarIcon = store.bool(forKey: "menuBarIcon")
         wheelEnabled = store.bool(forKey: "wheelEnabled")
         let wheel = store.string(forKey: "wheelKey").flatMap(WheelKey.init) ?? .shift
         wheelKey = wheel
         actionsEnabled = store.bool(forKey: "actionsEnabled")
+        cutShortcut = store.bool(forKey: "cutShortcut")
         // An old setting may already use Command for the file type wheel.
         actionsKey = WheelKey.distinct(keep: wheel,
                                        other: store.string(forKey: "actionsKey").flatMap(WheelKey.init) ?? .command)

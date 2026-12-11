@@ -82,6 +82,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.settings.$menuBarIcon
             .sink { [weak self] shown in self?.statusItem?.isShown = shown }
             .store(in: &subscriptions)
+        model.settings.$cutShortcut
+            .sink { [weak self] on in self?.fileActions.cutShortcut = on }
+            .store(in: &subscriptions)
         model.settings.$wheelEnabled.combineLatest(model.settings.$actionsEnabled)
             .sink { [weak self] convert, actions in
                 guard let self else { return }

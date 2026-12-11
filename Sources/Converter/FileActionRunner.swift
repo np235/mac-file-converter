@@ -9,14 +9,20 @@ final class FileActionRunner: NSObject, NSSharingServiceDelegate {
     private let model: AppModel
     private let runner: QuickRunner
     private var sharing: NSSharingService?
-    /// Lets ⌘V in Finder move what was cut.
+    /// Lets ⌘X and ⌘V in Finder cut and move.
     private let cutKeys = CutKeys()
+    var cutShortcut: Bool {
+        get { cutKeys.cutShortcut }
+        set { cutKeys.cutShortcut = newValue }
+    }
     /// Where Cut, Copy and Copy Path put things. Checks use a private one.
     var pasteboard = NSPasteboard.general
 
     init(model: AppModel, runner: QuickRunner) {
         self.model = model
         self.runner = runner
+        super.init()
+        cutKeys.cutSelected = { [weak self] files in self?.perform(.cut, on: files) }
     }
 
     func perform(_ action: FileAction, on urls: [URL]) {

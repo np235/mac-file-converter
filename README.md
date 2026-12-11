@@ -200,14 +200,17 @@ folders and files that can't be converted.
 | Copy Path | Copies the full path, one per line |
 | Terminal | Opens the folder in Terminal (or iTerm2, chosen in Settings) |
 
-**Cut and paste, like on Windows.** Drop a file on **Cut**. A strip at the bottom
-of the screen shows what is cut. Open a folder, then press **Cmd+V** or right-click
-and choose **Paste Item**: the file moves, and Cmd+Z puts it back. Copying anything
-else, or pressing **Cancel** on the strip, forgets the cut.
+**Cut and paste, like on Windows.** Select files in Finder and press **Cmd+X**, or
+drag one onto **Cut** on the wheel. A strip at the bottom of the screen shows what
+is cut. Open a folder, then press **Cmd+V** or right-click and choose **Paste
+Item**: the file moves, and Cmd+Z puts it back. Copying anything else, or pressing
+**Cancel** on the strip, forgets the cut. Cmd+X can be switched off in Settings,
+Wheels, and still cuts words as usual while you rename or search.
 
 Finder has no Cut of its own, so this needs Converter switched on in System
 Settings, Privacy & Security, **Device Control and Data Access** (called
-**Accessibility** before macOS 27). The strip offers **Allow**.
+**Accessibility** before macOS 27). Settings, Wheels has a button that takes you
+there. Converter needs to be running.
 
 To save copied text or a picture as a file, right-click a folder and choose
 **Services**, **Paste Here with Converter**. Nothing is replaced.
@@ -237,9 +240,10 @@ Settings, Wheels, and the two can never be the same key.
   Click **Allow**. It may ask again after a rebuild.
 - The wheel is built to need no permission. If it never appears, see the button
   in Settings, Wheels.
-- Pasting cut files needs that same access. Converter looks at keys and clicks
-  only while a cut is waiting. After a rebuild you may need to remove it from that
-  list and add it again.
+- Cut and paste need that same access. With Cmd+X switched on, Converter watches
+  key presses while it runs and acts only on Cmd+X and Cmd+V in Finder; clicks are
+  looked at only while a cut is waiting. Nothing is recorded. After a rebuild you may need
+  to remove it from that list and add it again.
 
 ## Known limits
 
