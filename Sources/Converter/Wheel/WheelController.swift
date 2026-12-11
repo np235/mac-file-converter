@@ -176,7 +176,7 @@ final class WheelController {
         return (slices, batch.kind.title(count: batch.urls.count).capitalizedFirst)
     }
 
-    /// AirDrop, Copy, Move, Copy Path and Terminal. They work on anything.
+    /// AirDrop, Cut, Copy, Move, Copy Path and Terminal. They work on anything.
     func actionContent(for urls: [URL]) -> ([WheelSlice], String) {
         let slices = FileAction.allCases.map { action in
             WheelSlice(title: action.title, symbol: action.symbol, detail: action.detail) { [weak self] dropped in

@@ -55,7 +55,7 @@ final class AppModel: ObservableObject {
     }()
     /// Brings the main window forward.
     var showWindow: () -> Void = {}
-    /// AirDrop, Copy, Move, Copy Path or Terminal.
+    /// One of the file actions, such as AirDrop or Paste.
     var fileAction: (FileAction, [URL]) -> Void = { _, _ in }
 
     private var job: Task<Void, Never>?

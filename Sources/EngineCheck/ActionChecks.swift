@@ -1,7 +1,9 @@
+import AppKit
 import ConverterEngine
 import Foundation
 
-/// The file actions wheel's engine parts: path text, Terminal folder, Move and its Undo.
+/// The file actions wheel's engine parts: path text, Terminal folder, Move, Cut,
+/// Copy, Paste and their Undo.
 @MainActor
 func actionChecks(_ folder: URL) async throws {
     let files = FileManager.default
@@ -86,6 +88,8 @@ func actionChecks(_ folder: URL) async throws {
           "Move: a missing folder fails politely")
     check(files.fileExists(atPath: newcomer.path), "Move: a failed move leaves the file where it was")
 
+    try clipboardChecks(folder.appendingPathComponent("clipboard", isDirectory: true))
+
     // Many clashes in a row.
     let crowd = folderAt("crowd")
     for _ in 0..<12 {
@@ -95,4 +99,115 @@ func actionChecks(_ folder: URL) async throws {
     let names = Set((try? files.contentsOfDirectory(atPath: crowd.path)) ?? [])
     check(names.count == 12 && names.contains("same.txt") && names.contains("same 12.txt"),
           "Move: 12 files of the same name all kept")
+}
+
+/// Cut, Copy and Paste, on a private clipboard so the real one is left alone.
+@MainActor
+private func clipboardChecks(_ folder: URL) throws {
+    let files = FileManager.default
+    func make(_ path: String, _ text: String = "x") -> URL {
+        let url = folder.appendingPathComponent(path)
+        try? files.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? text.write(to: url, atomically: true, encoding: .utf8)
+        return url
+    }
+    func folderAt(_ path: String) -> URL {
+        let url = folder.appendingPathComponent(path, isDirectory: true)
+        try? files.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+    func read(_ url: URL) -> String? { try? String(contentsOf: url, encoding: .utf8) }
+    func paths(_ urls: [URL]) -> [String] { urls.map { $0.resolvingSymlinksInPath().path } }
+
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    let history = History(file: nil)
+
+    // Where Paste goes.
+    let here = folderAt("here")
+    let note = make("here/note.txt"), other = make("there/other.txt")
+    check(FileActions.pasteFolder(for: [here])?.path == here.standardizedFileURL.path, "Paste: into a dropped folder")
+    check(FileActions.pasteFolder(for: [note])?.path == here.standardizedFileURL.path, "Paste: beside a dropped file")
+    check(FileActions.pasteFolder(for: [note, other]) == nil, "Paste: two places means no guessing")
+    check(FileActions.pasteFolder(for: [URL(string: "https://example.com")!]) == nil, "Paste: a web address has no folder")
+
+    // Cut, then paste, moves.
+    board.clearContents()
+    if case .nothing = Clipboard.content(of: board) { check(true, "Paste: nothing to paste") }
+    else { check(false, "Paste: nothing to paste") }
+
+    let letter = make("from/letter.txt", "cut me"), box = folderAt("from/box")
+    _ = make("from/box/inside.txt")
+    Clipboard.cut([letter, box], on: board)
+    check(files.fileExists(atPath: letter.path), "Cut: nothing moves until Paste")
+    let target = folderAt("target")
+    guard case .files(let waiting, let cut) = Clipboard.content(of: board) else {
+        check(false, "Cut: files on the clipboard"); return
+    }
+    check(cut && paths(waiting) == paths([letter, box]), "Cut: both items waiting, marked to move")
+    let moved = FileActions.paste(Clipboard.content(of: board), into: target)
+    check(!files.fileExists(atPath: letter.path) && !files.fileExists(atPath: box.path)
+          && read(target.appendingPathComponent("letter.txt")) == "cut me"
+          && files.fileExists(atPath: target.appendingPathComponent("box/inside.txt").path),
+          "Cut then Paste: moved, folder contents too")
+    let entry = history.record("Move", results: moved, isRename: true)
+    check(entry.map { history.undo($0) == nil } == true && read(letter) == "cut me", "Cut then Paste: Undo moves back")
+
+    // Which key press moves cut files in Finder.
+    check(Clipboard.isPlainPaste("v", .maskCommand) && Clipboard.isPlainPaste("V", [.maskCommand, .maskNonCoalesced]),
+          "⌘V: counts as paste")
+    check(!Clipboard.isPlainPaste("v", [.maskCommand, .maskAlternate]) && !Clipboard.isPlainPaste("v", [.maskCommand, .maskShift])
+          && !Clipboard.isPlainPaste("v", [.maskCommand, .maskControl]) && !Clipboard.isPlainPaste("v", [])
+          && !Clipboard.isPlainPaste("c", .maskCommand) && !Clipboard.isPlainPaste(nil, .maskCommand),
+          "⌘V: other keys and shortcuts are left alone")
+    check(Clipboard.hasCut(on: board), "Cut: still waiting until something else is copied")
+    check(Clipboard.moveTitle(forPaste: "Paste Item") == "Move Item Here"
+          && Clipboard.moveTitle(forPaste: "Paste 3 Items") == "Move 3 Items Here", "Right-click: Paste becomes Move")
+    check(["Paste", "Paste Item Exactly", "Move Item Here", "Copy Item", "Paste and Match Style", ""]
+          .allSatisfy { Clipboard.moveTitle(forPaste: $0) == nil }, "Right-click: other entries are left alone")
+
+    // Copy, then paste, copies and never replaces.
+    board.clearContents()
+    board.writeObjects([letter as NSURL, box as NSURL])
+    check(!Clipboard.hasCut(on: board), "Copy: no cut waiting")
+    if case .files(_, let cut) = Clipboard.content(of: board) { check(!cut, "Copying forgets an earlier cut") }
+    else { check(false, "Copy: files on the clipboard") }
+    let taken = make("target/letter.txt", "already here")
+    let copied = FileActions.paste(Clipboard.content(of: board), into: target)
+    check(copied.flatMap(\.savedFiles).map(\.lastPathComponent) == ["letter 2.txt", "box"],
+          "Copy then Paste: a taken name gets a number")
+    check(read(letter) == "cut me" && read(taken) == "already here", "Copy then Paste: nothing lost or replaced")
+    let beside = FileActions.copy([letter], to: letter.deletingLastPathComponent())
+    check(beside.flatMap(\.savedFiles).map(\.lastPathComponent) == ["letter 2.txt"], "Paste into the same folder duplicates")
+    let copies = history.record("Paste", results: copied)!
+    check(history.undo(copies) == nil && read(letter) == "cut me"
+          && !files.fileExists(atPath: target.appendingPathComponent("letter 2.txt").path),
+          "Copy then Paste: Undo removes only the copies")
+    let itself = FileActions.copy([box], to: box)
+    check(itself.first.map { if case .failed = $0.outcome { return true } else { return false } } == true
+          && (try? files.contentsOfDirectory(atPath: box.path))?.count == 1,
+          "Paste: a folder can't be copied into itself")
+
+    // Text and pictures become files.
+    board.clearContents()
+    board.setString("hello from the clipboard", forType: .string)
+    let first = FileActions.paste(Clipboard.content(of: board), into: target)
+    let again = FileActions.paste(Clipboard.content(of: board), into: target)
+    check((first + again).flatMap(\.savedFiles).map(\.lastPathComponent) == ["Pasted text.txt", "Pasted text 2.txt"]
+          && read(target.appendingPathComponent("Pasted text.txt")) == "hello from the clipboard",
+          "Paste: text saved, the second one numbered")
+
+    let dot = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 3, pixelsHigh: 2, bitsPerSample: 8,
+                               samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                               colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    board.clearContents()
+    board.setData(dot.tiffRepresentation!, forType: .tiff)
+    board.setString("https://example.com/cat.png", forType: .string)
+    let picture = FileActions.paste(Clipboard.content(of: board), into: target).flatMap(\.savedFiles).first
+    check(picture?.lastPathComponent == "Pasted picture.png"
+          && picture.flatMap { NSBitmapImageRep(data: (try? Data(contentsOf: $0)) ?? Data()) }?.pixelsWide == 3,
+          "Paste: a picture copied from the web is saved as a PNG")
+    board.setString("words from a document", forType: .string)
+    if case .text = Clipboard.content(of: board) { check(true, "Paste: words win over a picture of them") }
+    else { check(false, "Paste: words win over a picture of them") }
 }

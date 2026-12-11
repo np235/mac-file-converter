@@ -13,7 +13,7 @@ no uploads and no cloud services.
 ### Or tap Command for file actions
 
 <p align="center">
-  <img src="docs/screenshots/actions.webp" width="800" alt="The file actions wheel moving over AirDrop, Copy, Move, Copy Path and Terminal, in light and dark mode">
+  <img src="docs/screenshots/actions.webp" width="800" alt="The file actions wheel moving over Cut, Copy, Move, Copy Path, Terminal and AirDrop, in light and dark mode">
 </p>
 
 ### Or use the window
@@ -48,7 +48,7 @@ Vision. FFmpeg, Pandoc and cwebp add extra formats when installed.
   tested on a real file. (That total is with FFmpeg, Pandoc and cwebp installed.
   Settings, General shows the number for your Mac.)
 - **Two radial wheels:** while dragging a file in Finder, tap Shift to pick a file
-  type, or Command for file actions (AirDrop, Copy, Move, Copy Path, Terminal).
+  type, or Command for file actions (AirDrop, Cut, Copy, Move, Copy Path, Terminal).
   Spring-animated, with a suggested type for each kind of file.
 - **Feels good to use:** each wheel slice is its own tile, and the blue holds on
   and stretches after the pointer before snapping to the next one,
@@ -92,7 +92,7 @@ Needs an Apple silicon Mac, macOS 13 or later, and Xcode (developed with 27.2).
 scripts/install.sh
 ```
 
-This builds the app, puts it in `~/Applications` and opens it. You can also open
+This builds the app, puts it in `/Applications` and opens it. You can also open
 `Converter.xcodeproj` in Xcode and press **Cmd+R**.
 
 Optional, for more formats:
@@ -138,7 +138,7 @@ with choices opens when pressed.
 | Web page or address | none, just Convert to |
 
 Combine appears when there is more than one file. Every drop also gets a
-**File actions** row: AirDrop, Copy, Move, Copy Path and Terminal.
+**File actions** row: AirDrop, Cut, Copy, Move, Copy Path and Terminal.
 
 After converting, the app asks whether to keep or delete the original. After
 **Undo**, **Back** returns to the same file so you can pick something else, and
@@ -194,10 +194,23 @@ folders and files that can't be converted.
 | Slice | What it does |
 |---|---|
 | AirDrop | Opens the AirDrop picker |
+| Cut | Puts the files on the clipboard to be moved. Nothing moves until you paste |
 | Copy | Copies the files, ready to paste in Finder with Cmd+V |
 | Move | Asks for a folder, then moves them there. Nothing is replaced, and it can be undone in Recent |
 | Copy Path | Copies the full path, one per line |
 | Terminal | Opens the folder in Terminal (or iTerm2, chosen in Settings) |
+
+**Cut and paste, like on Windows.** Drop a file on **Cut**. A strip at the bottom
+of the screen shows what is cut. Open a folder, then press **Cmd+V** or right-click
+and choose **Paste Item**: the file moves, and Cmd+Z puts it back. Copying anything
+else, or pressing **Cancel** on the strip, forgets the cut.
+
+Finder has no Cut of its own, so this needs Converter switched on in System
+Settings, Privacy & Security, **Device Control and Data Access** (called
+**Accessibility** before macOS 27). The strip offers **Allow**.
+
+To save copied text or a picture as a file, right-click a folder and choose
+**Services**, **Paste Here with Converter**. Nothing is replaced.
 
 Tapping the other key swaps between the two wheels. Both keys can be changed in
 Settings, Wheels, and the two can never be the same key.
@@ -224,9 +237,13 @@ Settings, Wheels, and the two can never be the same key.
   Click **Allow**. It may ask again after a rebuild.
 - The wheel is built to need no permission. If it never appears, see the button
   in Settings, Wheels.
+- Pasting cut files needs that same access. Converter looks at keys and clicks
+  only while a cut is waiting. After a rebuild you may need to remove it from that
+  list and add it again.
 
 ## Known limits
 
+- Right-click **Paste Item** moves cut files only when Finder is in English.
 - Built for personal use. It is not sandboxed or notarised, so it isn't an App
   Store app.
 - Video crop has preset shapes only.

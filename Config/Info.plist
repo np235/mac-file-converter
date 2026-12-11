@@ -98,6 +98,23 @@
             <key>NSRequiredContext</key>
             <dict/>
         </dict>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key>
+                <string>Paste Here with Converter</string>
+            </dict>
+            <key>NSMessage</key>
+            <string>pasteHere</string>
+            <key>NSPortName</key>
+            <string>Converter</string>
+            <key>NSSendFileTypes</key>
+            <array>
+                <string>public.item</string>
+            </array>
+            <key>NSRequiredContext</key>
+            <dict/>
+        </dict>
     </array>
 </dict>
 </plist>

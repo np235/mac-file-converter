@@ -146,7 +146,9 @@ private struct WheelSettings: View {
                 keyPicker("File actions wheel key", $settings.actionsKey)
                     .disabled(!settings.actionsEnabled)
             }
-            Note("AirDrop, Copy, Move, Copy Path and Terminal, for any file or folder. The two wheels always use different keys.")
+            Note("AirDrop, Cut, Copy, Move, Copy Path and Terminal, for any file or folder. The two wheels always use different keys.")
+            Note("Cut a file, open a folder, then press ⌘V or right-click and choose Paste Item. Needs Converter on in Privacy & Security, \(CutKeys.settingsName). Only watches while a cut waits.")
+            Button("Allow pasting cut files") { CutKeys.askToBeAllowed() }
             if TerminalApp.iTerm.isInstalled {
                 Picker("Open folders in", selection: $settings.terminal) {
                     ForEach(TerminalApp.allCases) { Text($0.title).tag($0) }

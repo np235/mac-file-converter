@@ -87,7 +87,7 @@ struct ChooseView: View {
                     }
                     if hasFiles {
                         if !groups.isEmpty { Divider().padding(.leading, 62) }
-                        ToolRow(title: "File actions", detail: "AirDrop, copy, move, or open in Terminal",
+                        ToolRow(title: "File actions", detail: "AirDrop, cut, copy, move, or open in Terminal",
                                 symbol: "ellipsis.circle", runsStraightAway: false,
                                 isOpen: open == Self.actionsID) { toggle(Self.actionsID) }
                         if open == Self.actionsID {

@@ -1,14 +1,17 @@
 import AppKit
 import ConverterEngine
 
-/// Does the file actions: AirDrop, Copy, Move, Copy Path and Terminal.
+/// Does the file actions: AirDrop, Cut, Copy, Move, Copy Path and Terminal. Also
+/// the paste behind Finder's "Paste Here with Converter".
 /// They work on anything dragged: folders, mixed files, files that can't be converted.
 @MainActor
 final class FileActionRunner: NSObject, NSSharingServiceDelegate {
     private let model: AppModel
     private let runner: QuickRunner
     private var sharing: NSSharingService?
-    /// Where Copy and Copy Path put things. Checks use a private one.
+    /// Lets ⌘V in Finder move what was cut.
+    private let cutKeys = CutKeys()
+    /// Where Cut, Copy and Copy Path put things. Checks use a private one.
     var pasteboard = NSPasteboard.general
 
     init(model: AppModel, runner: QuickRunner) {
@@ -24,6 +27,7 @@ final class FileActionRunner: NSObject, NSSharingServiceDelegate {
         }
         switch action {
         case .airDrop: airDrop(files)
+        case .cut: cut(files)
         case .copy: copy(files)
         case .move: chooseFolder(for: files)
         case .copyPath: copyPaths(files)
@@ -72,6 +76,67 @@ final class FileActionRunner: NSObject, NSSharingServiceDelegate {
         board.clearContents()
         board.writeObjects(urls as [NSURL])
         runner.say("Copied \(describe(urls))", "Paste in Finder with ⌘V.")
+    }
+
+    private func cut(_ urls: [URL]) {
+        let items = urls.filter(\.isFileURL)
+        guard !items.isEmpty else {
+            runner.say("Nothing to cut", "Web addresses can't be moved.")
+            return
+        }
+        Clipboard.cut(items, on: pasteboard)
+        // Its strip at the bottom of the screen says what to do next.
+        cutKeys.watch(items, on: pasteboard)
+    }
+
+    /// Pastes the clipboard into the folder, or beside the files, that were right-clicked.
+    func paste(into urls: [URL]) {
+        guard let folder = FileActions.pasteFolder(for: urls) else {
+            runner.say("Where should it go?", "Right-click one folder, or files from one folder.")
+            return
+        }
+        let content = Clipboard.content(of: pasteboard)
+        if case .nothing = content {
+            runner.say("Nothing to paste", "Cut or copy something first.")
+            return
+        }
+        Task { await paste(content, into: folder) }
+    }
+
+    func paste(_ content: Clipboard.Content, into folder: URL) async {
+        runner.say("Pasting…", "Into \(folder.lastPathComponent)")
+        var moving = false
+        if case .files(_, true) = content { moving = true }
+        let change = pasteboard.changeCount
+        // This move is Converter's own, so it looks after the clipboard itself.
+        if moving { cutKeys.stop() }
+        let results = await Task.detached { FileActions.paste(content, into: folder) }.value
+        let done = results.filter { !$0.savedFiles.isEmpty }
+        let saved = done.flatMap(\.savedFiles)
+        let name = folder.lastPathComponent
+        let entry = model.history.record(moving ? "Move to \(name)" : "Paste into \(name)",
+                                         results: results, isRename: moving)
+        if moving && done.isEmpty, case .files(let waiting, _) = content, pasteboard.changeCount == change {
+            cutKeys.watch(waiting, on: pasteboard)
+        }
+        if moving && !done.isEmpty {
+            model.filesMoved(done.map { ($0.input, $0.savedFiles[0]) })
+            // The clipboard pointed at the old places. Anything left behind stays cut.
+            // Whatever was copied in the meantime is left alone.
+            if pasteboard.changeCount == change {
+                let left = results.filter { $0.savedFiles.isEmpty }.map(\.input)
+                if left.isEmpty {
+                    pasteboard.clearContents()
+                    pasteboard.writeObjects(saved as [NSURL])
+                } else {
+                    Clipboard.cut(left, on: pasteboard)
+                    cutKeys.watch(left, on: pasteboard)
+                }
+            }
+        }
+        let summary = saved.isEmpty ? nil
+            : "\(saved.count == 1 ? saved[0].lastPathComponent : "\(saved.count) items") now in \(name)"
+        runner.report(title: "Paste", results: results, saved: saved, entry: entry, summary: summary)
     }
 
     private func copyPaths(_ urls: [URL]) {

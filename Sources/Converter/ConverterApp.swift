@@ -204,6 +204,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.open(urls)
     }
 
+    /// Finder's right-click "Paste Here with Converter". Unlike Finder's own paste, it
+    /// also saves copied text or a picture as a file.
+    @objc func pasteHere(_ pasteboard: NSPasteboard, userData: String?,
+                         error: AutoreleasingUnsafeMutablePointer<NSString>) {
+        let urls = DragWatcher.urls(on: pasteboard)
+        guard !urls.isEmpty else {
+            error.pointee = "There was no folder to paste into."
+            return
+        }
+        fileActions.paste(into: urls)
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         showWindow()
         return false
